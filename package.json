@@ -1,7 +1,7 @@
 {
   "name": "hicreator-agent",
   "version": "0.4.4",
-  "description": "Install and update the hiCreator Agent Skill and remote MCP connection.",
+  "description": "hiCreator MCP server and Agent Skill for influencer search, creator emails, and audience reports in Claude Code, Cursor, and Codex.",
   "type": "module",
   "bin": {
     "hicreator-agent": "bin/hicreator-agent.js"
@@ -22,7 +22,7 @@
     "type": "git",
     "url": "git+https://github.com/Archivev/hicreator-agent.git"
   },
-  "homepage": "https://github.com/Archivev/hicreator-agent#readme",
+  "homepage": "https://hicreator.ai/skills",
   "bugs": {
     "url": "https://github.com/Archivev/hicreator-agent/issues"
   },
@@ -32,7 +32,11 @@
     "mcp",
     "codex",
     "claude-code",
-    "cursor"
+    "cursor",
+    "mcp-server",
+    "influencer-marketing",
+    "influencer-search",
+    "creator-data"
   ],
   "license": "MIT",
   "publishConfig": {

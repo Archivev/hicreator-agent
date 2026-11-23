@@ -1,4 +1,8 @@
-# hiCreator Agent
+# hiCreator MCP Server and Agent Skill
+
+hiCreator is an influencer marketing tool. This repository connects its creator data for Instagram, TikTok, YouTube and X to AI agents through a remote MCP server (22 tools) and an Agent Skill.
+
+[Website](https://hicreator.ai) · [Setup guide](https://hicreator.ai/skills) · [API docs](https://hicreator.ai/api-docs)
 
 Connect AI agents to hiCreator creator discovery, profile and video details, recent posts, contact emails, reverse lookup by email, audience and fake-follower reports, and favorite-folder workflows. The installer provides verified one-step setup for Codex, Claude Code, and Cursor. Any client that supports remote Streamable HTTP MCP with a custom `Authorization` header can use the same tools.
 
