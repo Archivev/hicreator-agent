@@ -40,13 +40,17 @@ npx --yes --prefer-online hicreator-agent@latest prepare --json
 
 ## Billing
 
-Twitter AI search and similar-creator search cost 2 credits per returned creator; Instagram, YouTube, and TikTok cost 0.5. TikTok AI and similar search with `filters.videoCartOnly: true` add 1 credit per returned creator (default total 1.5), with unused quantity refunded. Recent-post queries cost 0.1 credits per successful query, including an empty list; failures are refunded. Reverse email lookup accepts one `email` per call and returns all matching stored creators as flat objects, with nulls for missing fields. It costs 1 credit per matched email regardless of creator count, with unmatched emails refunded. Email lookup costs 0.5 credits for each valid creator profile URL, including when no public email is found. Creator and video details default to 0.1 credits per successful query. TikTok creator details with `include_video_cart: true` cost twice the base price (default 0.2), including an unknown result; provider failures and timeouts follow the full-refund path. New audience reports cost 40 credits and fake-follower reports cost 30 credits; eligible existing reports can be reused. These are default prices; server pricing takes precedence. The skill never automatically retries paid queries or report submissions.
+AI and similar-creator search cost 2 credits per returned creator on X and 0.5 on Instagram, YouTube, and TikTok. `filters.emailOnly: true` adds 4 credits per returned creator (default totals of 6 on X and 4.5 on the other platforms). On TikTok, `filters.videoCartOnly: true` adds 1 credit per returned creator (default total of 1.5 with the cart filter alone or 5.5 with both filters). The requested limit is reserved at the price for the selected filters, and unused slots are refunded at that price.
+
+Recent-post queries cost 0.1 credits per successful query, including an empty list. Failed queries are refunded. Reverse email lookup accepts one `email` per call and returns all matching stored creators as flat objects, with nulls for missing fields. It costs 1 credit per matched email regardless of creator count, with unmatched emails refunded. Email lookup costs 0.5 credits for each valid creator profile URL, including when no public email is found. Creator and video details default to 0.1 credits per successful query. TikTok creator details with `include_video_cart: true` cost twice the base price (default 0.2), including an unknown result. Provider failures and timeouts are refunded in full. New audience reports cost 40 credits and fake-follower reports cost 30 credits. Eligible existing reports can be reused. Server pricing takes precedence over these defaults. The skill never automatically retries paid queries or report submissions.
 
 Favorite-folder tools support creation, cursor pagination, folder details, rename, permanent deletion, member listing, single or batch removal, Workspace/public sharing with a stable link, and asynchronous Excel export for today, the last 7 days, or the last 30 days. Excel exports reuse hiCreator's existing 100,000-row and file-size safeguards.
 
 ## Platform coverage
 
 All four platforms support AI and similar search, creator details, recent posts, contact-email lookup, audience reports, reverse email lookup, and favorites/sharing/export. Twitter/X search uses native post-view filters. Video details and fake-follower checks support Instagram, YouTube, and TikTok. The product's batch Creator Lookup page is a separate workflow, not a public MCP tool.
+
+Both `search_creators_ai` and `find_similar_creators` accept `filters.emailOnly: true` on all four platforms to return only creators with a stored contact email. The filter defaults to `false`.
 
 TikTok AI search and similar search support `filters.videoCartOnly: true` for stored positive cart evidence. TikTok creator details can optionally check up to 30 recent posts for cart tags and return `data.creator.platformDetails.hasVideoCart` as true, false, or null. This live sample differs from the historical flag returned by search and does not establish current shop eligibility. See the [cart-check guide](skills/hicreator/references/tiktok-video-cart.md).
 
@@ -57,10 +61,6 @@ Folder exports use `average_play_count` / `median_play_count` across platforms, 
 ## Analysis reports
 
 Submit one creator profile URL, save the returned task ID and type, and query that same task with `get_creator_report`. Poll about every 5 seconds while queued or running; stop on succeeded, unavailable, or failed. Report submission and polling are separate operations. YouTube comment-account indicators do not measure the share of fake subscribers.
-
-## Release order
-
-Deploy the backend's 22-tool MCP set before publishing this installer and the updated capabilities page. Setup checks every expected tool using `initialize` and `tools/list`, without executing business operations. Existing clients keep their previous tools; reload tool discovery to access additions. Skill updates alone do not deploy backend capabilities.
 
 ## Local Files
 
