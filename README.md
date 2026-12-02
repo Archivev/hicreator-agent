@@ -2,7 +2,7 @@
 
 hiCreator is an influencer marketing tool. This repository connects its creator data for Instagram, TikTok, YouTube and X to AI agents through a remote MCP server (22 tools) and an Agent Skill.
 
-[Website](https://hicreator.ai) · [Setup guide](https://hicreator.ai/skills) · [API docs](https://hicreator.ai/api-docs)
+[Website](https://hicreator.ai?utm_source=github&utm_medium=readme) · [Setup guide](https://hicreator.ai/skills?utm_source=github&utm_medium=readme) · [API docs](https://hicreator.ai/api-docs?utm_source=github&utm_medium=readme)
 
 Connect AI agents to hiCreator creator discovery, profile and video details, recent posts, contact emails, reverse lookup by email, audience and fake-follower reports, and favorite-folder workflows. The installer provides verified one-step setup for Codex, Claude Code, and Cursor. Any client that supports remote Streamable HTTP MCP with a custom `Authorization` header can use the same tools.
 
@@ -27,6 +27,16 @@ npx --yes --prefer-online hicreator-agent@latest setup --clients codex,claude,cu
 ```
 
 The API key is stored only in the selected clients' local configuration files. On macOS/Linux the installer applies owner-only file permissions; on Windows files inherit the user profile’s access controls. It never includes the key in command arguments or output.
+
+### Install the Skill only
+
+```bash
+npx skills add Archivev/hicreator-agent
+```
+
+This command installs only the Agent Skill files. It does not connect the hiCreator MCP tools. Append `-g` to make the Skill available across projects.
+
+Run the setup command above with your API key to connect the tools. If you already ran setup, you do not need to install again.
 
 ## Updates
 
@@ -79,4 +89,4 @@ For clients outside the verified list, add the remote MCP server using the clien
 - URL: `https://mcp.hicreator.ai/mcp`
 - Header: `Authorization: Bearer <HICREATOR_API_KEY>`
 
-Keep the API key in the client's local secret or header configuration. Do not paste it into an AI conversation. If the client also implements the Agent Skills specification, install `skills/hicreator/` into its supported skills directory; the MCP tools still work when Agent Skills are unavailable.
+Keep the API key in the client's local secret or header configuration. Do not paste it into an AI conversation. If the client also implements the Agent Skills specification, install the Skill with `npx skills add Archivev/hicreator-agent`, or copy `skills/hicreator/` manually into its supported skills directory; the MCP tools still work when Agent Skills are unavailable.
