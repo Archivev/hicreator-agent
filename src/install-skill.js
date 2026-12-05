@@ -48,6 +48,20 @@ async function packageVersion() {
   return packageJson.version;
 }
 
+function compareVersions(left, right) {
+  const parts = (value) => String(value).split("-")[0].split(".").map((part) => {
+    const number = Number.parseInt(part, 10);
+    return Number.isFinite(number) ? number : 0;
+  });
+  const leftParts = parts(left);
+  const rightParts = parts(right);
+  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
 async function acquireLock(root) {
   const lockPath = join(root, "update.lock");
   const startedAt = Date.now();
@@ -109,6 +123,15 @@ export async function syncSkill({ home, clients, source = "npm" }) {
     const targets = Object.fromEntries(
       clients.map((client) => [client, clientSkillPath(home, client)]),
     );
+    // Never let an older bundled package overwrite a newer installed Skill.
+    if (previous?.version && compareVersions(version, previous.version) < 0) {
+      return {
+        version: previous.version,
+        updated: false,
+        skillPath: previous.targets?.codex ?? targets.codex ?? Object.values(targets)[0],
+        targets: previous.targets ?? targets,
+      };
+    }
     let updated = previous?.version !== version
       || previous?.checksum !== checksum;
 

@@ -23,10 +23,10 @@ Use `platform: "twitter"` for `search_creators_ai` and `find_similar_creators`. 
 Common country, excluded-country, language, follower-count, gender, ethnicity, and Workspace deduplication filters still apply. Supported nested `twitter` filters:
 
 - `accountTypes`: person, brand, company, media, organization, community, aggregator, bot, unknown.
-- `ageRanges`: use the tool's advertised values; `not_applicable` is a meaningful value for non-person accounts.
+- `ageRanges`: `0_17`, `18_24`, `25_34`, `35_44`, `45_54`, `55_64`, `65_plus`, `unknown`, `not_applicable`; `not_applicable` is a meaningful value for non-person accounts.
 - `viewCountMetric`: average or median (default average), with `minViewCount` / `maxViewCount`.
 - `minFollowingCount` / `maxFollowingCount`.
-- `originalPublishedWithinDays`: 1–30; `activeWithinDays` and `capturedWithinDays`: 1–365.
+- `originalPublishedWithinDays`: 1–180; `activeWithinDays` and `capturedWithinDays`: 1–365.
 
 Do not use `minPlayCount`, `maxPlayCount`, `playCountMetric`, `creatorTypes`, or `faceVisibilities` for Twitter. Do not send `filters.twitter` for video platforms. Prefer structured fields to embedding numeric constraints only in the query.
 

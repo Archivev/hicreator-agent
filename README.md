@@ -46,7 +46,7 @@ For installer-managed Skills, an optional update runs once at the start of each 
 npx --yes --prefer-online hicreator-agent@latest prepare --json
 ```
 
-`prepare` compares the bundled version and checksum, repairs missing or modified files, and atomically replaces older skill files. Manual installations and clients without command execution or npm use their installed Skill directly. A failed update does not block MCP usage. On native Windows, use `npx.cmd`; keep WSL installations separate from native Windows clients. MCP business logic runs remotely. After a backend update, reload the client's MCP tool discovery or start a new session to load new parameters; updating Skill files alone does not refresh cached tool schemas.
+`prepare` compares the bundled version and checksum, repairs missing or modified files, and atomically replaces older skill files. It does not downgrade a newer installed Skill to an older bundled version. Manual installations and clients without command execution or npm use their installed Skill directly. A failed update does not block MCP usage. On native Windows, use `npx.cmd`; keep WSL installations separate from native Windows clients. MCP business logic runs remotely. After a backend update, reload the client's MCP tool discovery or start a new session to load new parameters; updating Skill files alone does not refresh cached tool schemas.
 
 ## Billing
 

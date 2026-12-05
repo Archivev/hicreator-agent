@@ -41,6 +41,24 @@ test("installs, skips unchanged content, and repairs a modified skill", async ()
   assert.equal(manifest.checksum.length, 64);
 });
 
+test("does not downgrade an installed skill newer than the bundled package", async () => {
+  const home = await mkdtemp(join(tmpdir(), "hicreator-agent-newer-"));
+  const clients = ["codex"];
+  await syncSkill({ home, clients });
+  const manifestPath = join(home, ".hicreator", "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.version = "99.0.0";
+  await writeFile(manifestPath, JSON.stringify(manifest));
+
+  const codexSkill = join(clientSkillPath(home, "codex"), "SKILL.md");
+  const installed = await readFile(codexSkill, "utf8");
+  const result = await syncSkill({ home, clients });
+
+  assert.equal(result.updated, false);
+  assert.equal(result.version, "99.0.0");
+  assert.equal(await readFile(codexSkill, "utf8"), installed);
+});
+
 test("serializes concurrent prepare operations with a local lock", async () => {
   const home = await mkdtemp(join(tmpdir(), "hicreator-agent-lock-"));
   const results = await Promise.all([
