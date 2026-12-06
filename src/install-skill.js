@@ -171,6 +171,66 @@ export async function syncSkill({ home, clients, source = "npm" }) {
   }
 }
 
+export async function inspectSkill({ home, clients }) {
+  const bundledSkill = join(PACKAGE_ROOT, "skills", SKILL_NAME);
+  const checksum = await directoryChecksum(bundledSkill);
+  const manifest = await readJson(
+    join(home, ".hicreator", "manifest.json"),
+    null,
+  );
+  const targets = {};
+  for (const client of clients) {
+    const path = clientSkillPath(home, client);
+    const exists = await pathExists(path);
+    let state = "missing";
+    if (exists) {
+      state = await directoryChecksum(path) === checksum
+        ? "current"
+        : "modified";
+    }
+    targets[client] = { path, state };
+  }
+  return {
+    manifest: manifest
+      ? {
+          version: manifest.version ?? null,
+          installedAt: manifest.installedAt ?? null,
+          updatedAt: manifest.updatedAt ?? null,
+          source: manifest.source ?? null,
+        }
+      : null,
+    bundledVersion: await packageVersion(),
+    targets,
+  };
+}
+
+export async function removeInstallation({ home, clients }) {
+  const stateRoot = join(home, ".hicreator");
+  const stateExisted = await pathExists(stateRoot);
+  await mkdir(stateRoot, { recursive: true });
+  const release = await acquireLock(stateRoot);
+  try {
+    const skillRemoved = [];
+    for (const client of clients) {
+      const target = clientSkillPath(home, client);
+      if (!await pathExists(target)) continue;
+      await rm(target, { recursive: true, force: true });
+      skillRemoved.push(client);
+    }
+    for (const entry of await readdir(stateRoot).catch(() => [])) {
+      if (entry === "update.lock") continue;
+      await rm(join(stateRoot, entry), { recursive: true, force: true });
+    }
+    return { skillRemoved, stateRemoved: stateExisted };
+  } finally {
+    await release();
+    const remaining = await readdir(stateRoot).catch(() => []);
+    if (remaining.length === 0) {
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  }
+}
+
 export async function installedClients(home) {
   const manifest = await readJson(join(home, ".hicreator", "manifest.json"), null);
   return manifest?.targets ? Object.keys(manifest.targets) : [];

@@ -16,7 +16,7 @@ Skill updates and MCP tool discovery are separate. If the client still advertise
 For installations managed by `hicreator-agent` (the current client's target is in `~/.hicreator/manifest.json`), an optional update can run once before the first hiCreator tool call when Node.js 20+ and npm are available:
 
 ```bash
-npx --yes --prefer-online hicreator-agent@latest prepare --json
+npx -y hicreator-agent@latest prepare --json
 ```
 
 Use `npx.cmd` in native Windows PowerShell/CMD and `npx` on macOS/WSL. Keep native Windows and WSL installations separate. If `updated: true`, reread the returned target's `SKILL.md`. Manual installations, unavailable commands, or a failed update should continue with the installed Skill without retrying the update or running `setup` just for updates.

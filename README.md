@@ -15,7 +15,7 @@ Connect AI agents to hiCreator creator discovery, profile and video details, rec
 ## Install
 
 ```bash
-npx --yes --prefer-online hicreator-agent@latest setup
+npx -y hicreator-agent@latest setup
 ```
 
 The installer detects supported clients, shows masked `*` feedback while the API key is entered, validates its format, and verifies the remote MCP connection using only protocol initialization and tool discovery. Invalid keys can be entered again, and temporary network or server failures retry the connection check up to three times. Client configuration is written only after verification succeeds.
@@ -23,12 +23,29 @@ The installer detects supported clients, shows masked `*` feedback while the API
 To choose clients explicitly:
 
 ```bash
-npx --yes --prefer-online hicreator-agent@latest setup --clients codex,claude,cursor
+npx -y hicreator-agent@latest setup --clients codex,claude,cursor
 ```
 
 The API key is stored only in the selected clients' local configuration files. On macOS/Linux the installer applies owner-only file permissions; on Windows files inherit the user profile’s access controls. It never includes the key in command arguments or output.
 
-### Install the Skill only
+## Installed CLI
+
+Install once for shorter commands:
+
+```bash
+npm i -g hicreator-agent@latest
+hic setup
+hic status
+hic uninstall
+```
+
+`hic` is a bin alias for `hicreator-agent`; both names work. Use `hic` only after a global install. Do not run `npx hic`, which resolves an unrelated npm package. Update an installed copy explicitly:
+
+```bash
+npm i -g hicreator-agent@latest
+```
+
+## Install the Skill only
 
 ```bash
 npx skills add Archivev/hicreator-agent
@@ -43,10 +60,28 @@ Run the setup command above with your API key to connect the tools. If you alrea
 For installer-managed Skills, an optional update runs once at the start of each hiCreator workflow when Node.js/npm are available:
 
 ```bash
-npx --yes --prefer-online hicreator-agent@latest prepare --json
+npx -y hicreator-agent@latest prepare --json
 ```
 
 `prepare` compares the bundled version and checksum, repairs missing or modified files, and atomically replaces older skill files. It does not downgrade a newer installed Skill to an older bundled version. Manual installations and clients without command execution or npm use their installed Skill directly. A failed update does not block MCP usage. On native Windows, use `npx.cmd`; keep WSL installations separate from native Windows clients. MCP business logic runs remotely. After a backend update, reload the client's MCP tool discovery or start a new session to load new parameters; updating Skill files alone does not refresh cached tool schemas.
+
+`@latest` selects the current release. If you need to bypass npm's metadata cache immediately after a release, add `--prefer-online`.
+
+## Status
+
+```bash
+npx -y hicreator-agent@latest status
+```
+
+Shows the installer state for each client: Skill presence and integrity, whether the MCP entry is managed, configured, unmanaged, or missing, and the configured URL. When a stored API key or `HICREATOR_API_KEY` is available, it also runs the same free `initialize` + `tools/list` check used by setup and reports the tool count. Use `--json` for scripts and `--skip-verify` to inspect without network access. The output never includes the API key. Installed CLI users can run `hic status`.
+
+## Uninstall
+
+```bash
+npx -y hicreator-agent@latest uninstall
+```
+
+Removes the hiCreator MCP entry from Codex, Claude Code, and Cursor, the installed Skill directories, and the `~/.hicreator` state including update backups. Unmanaged Codex entries are left untouched and reported as skipped. The command is idempotent; use `--clients` to narrow the scope and `--json` for scripts.
 
 ## Billing
 
@@ -74,7 +109,7 @@ Submit one creator profile URL, save the returned task ID and type, and query th
 
 ## Local Files
 
-- hiCreator state: `~/.hicreator/manifest.json`
+- hiCreator state: `~/.hicreator/` (Skill manifest and update backups)
 - Codex skill: `~/.codex/skills/hicreator/`
 - Claude Code skill: `~/.claude/skills/hicreator/`
 - Cursor skill: `~/.cursor/skills/hicreator/`
@@ -90,3 +125,7 @@ For clients outside the verified list, add the remote MCP server using the clien
 - Header: `Authorization: Bearer <HICREATOR_API_KEY>`
 
 Keep the API key in the client's local secret or header configuration. Do not paste it into an AI conversation. If the client also implements the Agent Skills specification, install the Skill with `npx skills add Archivev/hicreator-agent`, or copy `skills/hicreator/` manually into its supported skills directory; the MCP tools still work when Agent Skills are unavailable.
+
+### WorkBuddy
+
+WorkBuddy uses a custom connector configured inside the app, so the installer does not write its settings. Open 「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」and enter the URL and header above. Once the official hiCreator Connector is listed in the WorkBuddy marketplace, install it there instead. The guided page is https://app.hicreator.ai/integrations/skills.

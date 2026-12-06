@@ -86,6 +86,122 @@ export async function configureClients({ home, clients, apiKey, mcpUrl }) {
   return paths;
 }
 
+const CODEX_SERVER_SECTION = /^\[mcp_servers\.(?:hicreator|"hicreator")\]\s*$/u;
+const CODEX_SERVER_SUBSECTION =
+  /^\[mcp_servers\.(?:hicreator|"hicreator")\.[^\]]+\]\s*$/u;
+
+export function clientConfigPath(home, client) {
+  if (client === "codex") return join(home, ".codex", "config.toml");
+  if (client === "claude") return join(home, ".claude.json");
+  return join(home, ".cursor", "mcp.json");
+}
+
+function codexServerBlock(text) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => CODEX_SERVER_SECTION.test(line));
+  if (start === -1) return null;
+  const block = [lines[start]];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^\[/u.test(line) && !CODEX_SERVER_SUBSECTION.test(line)) break;
+    block.push(line);
+  }
+  return block.join("\n");
+}
+
+function parseCodexEntry(block) {
+  const urlMatch = /^\s*url\s*=\s*"([^"]*)"/mu.exec(block);
+  const inlineHeaders = /^\s*http_headers\s*=\s*\{([^}]*)\}/mu.exec(block);
+  const inlineAuthorization = inlineHeaders
+    ? /Authorization\s*=\s*"([^"]*)"/u.exec(inlineHeaders[1])
+    : null;
+  const authorization = inlineAuthorization
+    ?? /^\s*Authorization\s*=\s*"([^"]*)"/mu.exec(block);
+  return {
+    url: urlMatch?.[1] ?? null,
+    authorization: authorization?.[1] ?? null,
+  };
+}
+
+function bearerToken(value) {
+  if (typeof value !== "string") return null;
+  return /^Bearer\s+(\S+)$/iu.exec(value.trim())?.[1] ?? null;
+}
+
+function isManagedCodexEntry(text, block) {
+  const managed = new RegExp(
+    `${CODEX_BLOCK_START}[\\s\\S]*?${CODEX_BLOCK_END}`,
+    "u",
+  ).exec(text);
+  if (!managed) return false;
+  const sectionStart = text.indexOf(block.split("\n")[0]);
+  return sectionStart >= managed.index
+    && sectionStart < managed.index + managed[0].length;
+}
+
+export async function inspectClientConfig({ home, client }) {
+  const path = clientConfigPath(home, client);
+  if (client === "codex") {
+    const text = await readFile(path, "utf8").catch((error) => {
+      if (error?.code === "ENOENT") return null;
+      throw error;
+    });
+    if (text === null) return { path, state: "missing", url: null };
+    const block = codexServerBlock(text);
+    if (!block) return { path, state: "missing", url: null };
+    const entry = parseCodexEntry(block);
+    return {
+      path,
+      state: isManagedCodexEntry(text, block) ? "managed" : "unmanaged",
+      url: entry.url,
+      credential: bearerToken(entry.authorization),
+    };
+  }
+  const config = await readJson(path, null);
+  const entry = config?.mcpServers?.[SERVER_NAME];
+  if (!entry || typeof entry !== "object") {
+    return { path, state: "missing", url: null };
+  }
+  return {
+    path,
+    state: "configured",
+    url: typeof entry.url === "string" ? entry.url : null,
+    credential: bearerToken(entry.headers?.Authorization),
+  };
+}
+
+export async function removeClientConfig({ home, client }) {
+  const path = clientConfigPath(home, client);
+  if (client === "codex") {
+    const text = await readFile(path, "utf8").catch((error) => {
+      if (error?.code === "ENOENT") return null;
+      throw error;
+    });
+    if (text === null) return { path, state: "absent" };
+    const managedPattern = new RegExp(
+      `\\n?${CODEX_BLOCK_START}[\\s\\S]*?${CODEX_BLOCK_END}\\n?`,
+      "g",
+    );
+    const withoutManaged = text.replace(managedPattern, "\n").trimEnd();
+    if (withoutManaged !== text.trimEnd()) {
+      await writeFileAtomic(
+        path,
+        withoutManaged ? `${withoutManaged}\n` : "",
+      );
+      return { path, state: "removed" };
+    }
+    return {
+      path,
+      state: codexServerBlock(text) ? "skipped_unmanaged" : "absent",
+    };
+  }
+  const config = await readJson(path, null);
+  if (!config?.mcpServers?.[SERVER_NAME]) return { path, state: "absent" };
+  delete config.mcpServers[SERVER_NAME];
+  await writeJsonAtomic(path, config);
+  return { path, state: "removed" };
+}
+
 async function executableExists(command, pathValue = process.env.PATH ?? "") {
   const names = process.platform === "win32"
     ? [command, ...[".exe", ".cmd", ".bat"].map((extension) => `${command}${extension}`)]
