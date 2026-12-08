@@ -10,6 +10,31 @@ const packageVersion = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
 
+const mailTools = [
+  "mail_list_mailboxes",
+  "mail_get_mailbox",
+  "mail_list_threads",
+  "mail_read_thread",
+  "mail_list_drafts",
+  "mail_get_draft",
+  "mail_save_draft",
+  "mail_attachment",
+  "mail_list_tasks",
+  "mail_get_task",
+  "mail_update_signature",
+  "mail_update_thread",
+  "mail_delete_email",
+  "mail_trash_thread",
+  "mail_update_thread_tags",
+  "mail_tags",
+  "mail_delete_draft",
+  "mail_forward_draft",
+  "mail_send_task",
+  "mail_stop_task",
+  "mail_create_followup",
+  "mail_manage_followups",
+];
+
 test("installs, skips unchanged content, and repairs a modified skill", async () => {
   const home = await mkdtemp(join(tmpdir(), "hicreator-agent-skill-"));
   const clients = ["codex", "claude", "cursor"];
@@ -39,6 +64,31 @@ test("installs, skips unchanged content, and repairs a modified skill", async ()
   );
   assert.equal(manifest.version, packageVersion);
   assert.equal(manifest.checksum.length, 64);
+});
+
+test("installs the platform mailbox guide with all documented tools", async () => {
+  const home = await mkdtemp(join(tmpdir(), "hicreator-agent-mail-skill-"));
+  await syncSkill({ home, clients: ["codex"] });
+  const reference = await readFile(
+    join(clientSkillPath(home, "codex"), "references", "mail.md"),
+    "utf8",
+  );
+  assert.equal(
+    reference,
+    await readFile(
+      new URL("../skills/hicreator/references/mail.md", import.meta.url),
+      "utf8",
+    ),
+  );
+  for (const tool of mailTools) {
+    assert.ok(reference.includes(`\`${tool}\``), `${tool} is missing from mail.md`);
+  }
+  const skill = await readFile(
+    join(clientSkillPath(home, "codex"), "SKILL.md"),
+    "utf8",
+  );
+  assert.match(skill, /## Platform mailbox/u);
+  assert.match(skill, /references\/mail\.md/u);
 });
 
 test("does not downgrade an installed skill newer than the bundled package", async () => {

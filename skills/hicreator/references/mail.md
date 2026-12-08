@@ -1,0 +1,127 @@
+# Platform mailbox reference
+
+The `mail_` tools operate on HiCreator platform mailboxes only. They are advertised conditionally: the API key's user must belong to a Workspace with at least one platform mailbox. With `MAIL_MCP_TOOL_PROFILE=full` (the default), all 22 tools below can appear; `core` exposes the 10 read/draft tools marked **core** and omits the rest. The creator tools remain available either way.
+
+Every tool except `mail_list_mailboxes` requires the opaque `mailbox_id` returned by that call. The server resolves the acting user and Workspace from the API key; never send `userId`, `workspaceId`, or an account address in place of `mailbox_id`. Personal Gmail, Outlook, and SMTP accounts are not exposed here even if the user has connected them.
+
+Mailbox tools do not consume Developer API credits. Sending uses the selected mailbox's daily allowance and the Workspace's free/credit rules. Read `mail_get_mailbox` instead of assuming quota.
+
+## Tool catalog
+
+| Tool | Profile | Purpose | Key inputs / notes |
+|---|---|---|---|
+| `mail_list_mailboxes` | core | List usable platform mailboxes | No inputs. Returns `{ accounts }` with `id`, `email`, `provider`, `status`, `can_send`, `capabilities`. Use `id` as `mailbox_id`. |
+| `mail_get_mailbox` | core | Quota and shared signature | `mailbox_id`. Returns `{ quota, signature }`. Quota can include `free_limit`, `free_used`, `free_remaining`, `reset_at`, `unit_price_units`, `paid_workspace`, `personal_*`, `account_daily_limit`, `account_sent`, `account_remaining`, `task_recipient_limit`. |
+| `mail_list_threads` | core | List/search conversations | `mailbox_id` plus optional `scope`, `page`, `pageSize` (max 100), `cursor`, `keyword`, `subjectKeyword`, `contentKeyword`, `emailKeyword`, `creatorKeyword`, `direction`, `hasUnread`, `hasReply`, `tagIds`, `tagMatch`, `dateRange: { since, before }` (epoch ms). |
+| `mail_read_thread` | core | Read one conversation | `mailbox_id`, `threadId`. Returns `{ thread, messages, total_count, tags? }`. Reading does not mark it read. |
+| `mail_list_drafts` | core | List active drafts | `mailbox_id`. Returns `{ drafts }`; each has editor metadata and `editor_path`. |
+| `mail_get_draft` | core | Read one draft | `mailbox_id`, `draftId`. Returns recipients, body, attachments, reply target, and `editor_path`. |
+| `mail_save_draft` | core | Create or replace a draft | `mailbox_id`, `to`, `subject`, `html`; optional `id`, `cc`, `bcc`, `attachmentIds`, `signatureHtml`, `autoFollowup`, `recipientScheduleLocal`, `replyThreadId`, `replyToMessageId`. |
+| `mail_attachment` | core | Upload or download an attachment | `action: "upload"` with `filename`, optional `mimeType`, `contentBase64`; or `action: "download"` with `threadId`, `messageId`, `index`. Download returns filename, MIME type, size, base64 bytes. |
+| `mail_list_tasks` | core | List send tasks | `mailbox_id`; optional `scope: "all" \| "scheduled"`, `page`, `pageSize`. |
+| `mail_get_task` | core | Read one task | `mailbox_id`, `taskId`. Returns task, per-recipient items, stats, and follow-up history. |
+| `mail_update_signature` | full | Change shared signature | `mailbox_id`, `html`, `enabled`. Affects Web composition; confirm first. |
+| `mail_update_thread` | full | Rename, read state, star | `action: "rename"` (`threadId`, `title`), `mark_read`/`mark_unread` (`threadIds`, up to 20), or `star`/`unstar` (`threadId`). |
+| `mail_delete_email` | full | Permanently delete one email | `mailbox_id`, `threadId`, `emailId`. Other messages remain. Confirm explicitly. |
+| `mail_trash_thread` | full | Trash or restore conversations | `action: "trash" \| "restore"`, `threadIds` (up to 20). Local Workspace trash; reversible. |
+| `mail_update_thread_tags` | full | Add or remove thread tags | `threadIds` (up to 20), `tagIds` (up to 20), `action: "add" \| "remove"`. |
+| `mail_tags` | full | List, create, or delete tags | `action: "list"`; `create` (`name`, optional `color`); `delete` (`tagId`). Deleting removes associations. |
+| `mail_delete_draft` | full | Permanently discard a draft | `mailbox_id`, `draftId`. Confirm explicitly. |
+| `mail_forward_draft` | full | Create a quoted forward draft | `mailbox_id`, `threadId`, `messageId`, and `draft: { to, cc, bcc, html, attachmentIds }`. Does not send. Re-upload original attachments first. |
+| `mail_send_task` | full | Send, reply, schedule, or bulk send | `mailbox_id`, `kind`, `idempotencyKey` (UUID), `subject`, `html`, `recipients`; optional `cc`, `bcc`, `attachmentIds`, `scheduledAt`, `replyThreadId`, `replyToMessageId`, `sourceDraft`, `signatureHtml`, `autoFollowup`, `name`, `concurrencyChoice`, `templateIds`. See send semantics below. |
+| `mail_stop_task` | full | Cancel remaining items or recall | `mailbox_id`, `taskId`, `action: "cancel" \| "recall"`. Recall only inside the recall window. |
+| `mail_create_followup` | full | Manual follow-up | `mailbox_id`, `taskId` (completed **bulk** root task), `idempotencyKey` (UUID), `intervalMinutes`, `recipients` from task `itemId` values; optional subject/html/signature/name/schedule. |
+| `mail_manage_followups` | full | Automatic follow-up plans | `action: "list"`; `configure` with a task/conversation reference, `delayDays` 1–30 or `delayHours` 1–720, content mode; `cancel` with `id`. |
+
+## Reading
+
+`mail_list_threads` returns the mailbox page shape: `threads`, `total`, `page`, `page_size`, and, when applicable, `has_more`, `next_cursor`, `exact_total`, or `truncated`. For a continuation, pass `next_cursor` unchanged with the same mailbox, page size, and filters. Never reuse a cursor with different filters. `scope` values are `inbox`, `sent`, `unlinked_inbound`, `unlinked`, `starred`, `archive`, `spam`, and `trash`.
+
+A thread summary can include `id`, `subject`, `custom_title`, `thread_title`, `last_message_at` (epoch ms), `last_content`, `unread_count`, `email_count`, `tags`, `is_starred`, `has_draft`, `last_direction`, and `has_reply`. Missing fields are unknown, not false or zero.
+
+`mail_read_thread` returns `{ thread, messages, total_count, tags? }`. Each message can include `id`, `thread_id`, `direction` (`in`/`out`), `from_email`, `from_email_name`, `to_email`, `cc`, `bcc`, `subject`, `text_content`, `html_content`, `attachments`, `is_read`, and `create_at`. Preserve these values; do not reconstruct recipients from the summary when the message has them.
+
+Reading is not a read receipt. Use `mail_update_thread` with `mark_read` or `mark_unread` if the user asks to change state. Mark operations return per-thread results.
+
+## Drafts
+
+`mail_save_draft` creates a draft when `id` is absent and replaces that draft when `id` is present. Required: `to` (array of recipient objects), `subject`, `html`. Optional: `cc`, `bcc`, `attachmentIds`, `signatureHtml`, `autoFollowup`, `recipientScheduleLocal`, `replyThreadId`, `replyToMessageId`.
+
+- A reply draft requires both `replyThreadId` and `replyToMessageId`; providing only one is rejected.
+- On update, omit `signatureHtml` to keep the stored signature, or send `null` to clear it.
+- Draft recipient objects use `email` (valid address), optional `name`, `creatorId`, `vars`, `listId`, `listName`, `sources`, `personalizedSnapshot`, and `personalizedDelivery`.
+- A draft can be reviewed in Web with `editor_path`. `mail_delete_draft` is permanent.
+- `mail_forward_draft` quotes the original message into a new draft. Download the original attachments with `mail_attachment` and upload them to the selected mailbox before including their new attachment IDs.
+
+## Sending
+
+`mail_send_task` builds a task; the Worker performs the actual send. Show the final recipients, subject, body/preview, attachment names, and schedule to the user and obtain explicit confirmation before calling it.
+
+- `kind: "single"` sends one message. For multiple To addresses on that one message, put them in the recipient item's `to` array.
+- `kind: "bulk"` sends separate messages, one recipient per item, and requires `intervalMinutes`. Do not put `to` arrays in bulk items.
+- `recipients` items require `email`; optional `name`, `creatorId`, `creatorSource`, `subject`, `html`, `to`, and `templateId` can personalize a bulk item. A personalized item's `subject`/`html` overrides the task-level content.
+- A reply must include both `replyThreadId` and `replyToMessageId`. The server verifies the pair against the selected mailbox.
+- `idempotencyKey` is required and must be a UUID. Reuse it only for an exact retry of the same request. Any change to recipients, content, attachments, or schedule needs a new key.
+- To send an existing draft, pass `sourceDraft: { id, updatedAt }`; `updatedAt` must be the draft's exact `updated_at`. The server validates the version and consumes the draft atomically. A `409` means it changed or was already used; reload it.
+- `scheduledAt` schedules the task. `intervalMinutes` spaces bulk items. `autoFollowup` can attach automatic follow-up settings.
+- Immediate sends normally retain a 30-second recall window. `mail_stop_task` with `recall` returns recoverable editor content; `cancel` only stops items that have not sent.
+- Never automatically retry after a timeout, disconnect, or uncertain result. `MAIL_SEND_UNCERTAIN` means the outcome is unknown; inspect the task and sent mailbox first.
+
+## Tasks and follow-ups
+
+`mail_list_tasks` lists recent tasks in reverse creation order; `scope: "scheduled"` selects tasks with pending scheduled items. `mail_get_task` returns `{ task, items, stats, followups }`. Per-recipient item statuses include sent, failed, skipped, and uncertain. `uncertain` is not a failure and is not a success: do not resend.
+
+Manual follow-up (`mail_create_followup`) selects `itemId` values from a completed **bulk** root task, requires a new UUID idempotency key, and returns a new task. A single-message root task is not supported by this tool and returns `MAIL_TASK_NOT_FOUND`. Use a positive `intervalMinutes`; `scheduledAt` is optional.
+
+Automatic follow-up (`mail_manage_followups`):
+
+- `list` filters by `taskId`, `threadId`, `messageId`, `page`, or `query`.
+- `configure` targets a task or conversation and a delay: `delayDays` 1–30 or `delayHours` 1–720. Content is `previous` (reuse the prior message) or `custom` with nonempty `html`. An optional `id` edits an existing plan.
+- `cancel` only works before the plan starts sending.
+
+## Organization and attachments
+
+`mail_update_thread` marks up to 20 conversations read or unread, stars/unstars one conversation, or renames one conversation; an empty title clears the custom name. `mail_trash_thread` trashes or restores up to 20 conversations in the local Workspace trash. It is not the provider's permanent delete.
+
+`mail_delete_email` permanently deletes one email from a conversation using the exact `threadId` and `emailId`; the rest of the conversation remains. Require explicit confirmation and a specific target. Do not infer an email ID from a thread ID.
+
+`mail_tags` lists, creates, or deletes tags. `mail_update_thread_tags` adds or removes tags on threads; both arrays are capped at 20. Deleting a tag removes its conversation associations.
+
+`mail_update_signature` changes the mailbox's shared default signature used by Web composition. Confirm the exact HTML and enabled state before calling it.
+
+`mail_attachment` uploads bytes as base64 and returns an attachment ID for drafts or sends. Download requires the original `threadId`, `messageId`, and zero-based attachment `index`; never pass an arbitrary URL. Server limits on attachment count, size, and type still apply.
+
+## Quota, rate limits, and errors
+
+`mail_get_mailbox` exposes the mailbox quota. `free_limit`/`free_used`/`free_remaining` and `reset_at` describe the Workspace's shared free allowance; `account_daily_limit`/`account_remaining` and `task_recipient_limit` describe the selected mailbox. The reset is UTC. A definitive failure may release its allowance; an uncertain send may continue to count. Do not assume a failed send freed capacity.
+
+Default MCP limits are 120 reads/minute per user (600 per Workspace), 60 writes/minute per user (300 per Workspace), and 30 sends/minute per user (120 per Workspace). Deployment settings can differ. A `429` / `MAIL_RATE_LIMITED` requires waiting; do not fan out requests to bypass it.
+
+Errors are structured with `error.code`, `error.message`, and `error.requestId` (and sometimes `details`). Preserve `requestId` when reporting a failure. Common codes:
+
+| Code | Meaning |
+|---|---|
+| `MAIL_ACCOUNT_NOT_FOUND` | The mailbox ID is absent, inaccessible, or not a platform mailbox. |
+| `MAIL_NO_MAILBOX` | The user/mailbox is no longer bound or usable; the operation cannot proceed. |
+| `MAIL_THREAD_NOT_FOUND` | The conversation is not in this mailbox or is no longer available. |
+| `MAIL_MESSAGE_NOT_FOUND` | The email/message ID is not in the conversation. |
+| `MAIL_DRAFT_NOT_FOUND` | The draft is not in this mailbox. |
+| `MAIL_TASK_NOT_FOUND` | The task is absent, not in this mailbox, or unsupported for the operation. |
+| `MAIL_SEND_NOT_AUTHORIZED` | The mailbox cannot send; reconnect/authorize it. |
+| `MAIL_SEND_UNCERTAIN` | The outcome is unknown; check the task/sent mailbox before any further action. |
+| `MAIL_SEND_RATE_LIMITED` | The provider or mailbox is rate-limiting sends; wait. |
+| `MAIL_RATE_LIMITED` | The MCP mailbox limiter rejected the request; wait. |
+
+## Validation checklist
+
+Use a dedicated internal test mailbox, never customer conversations, and do not expose credentials.
+
+1. With a key whose user has no platform mailbox, confirm `tools/list` contains no `mail_` tools and do not attempt a mail call.
+2. `mail_list_mailboxes` returns platform-only accounts. Select one, call `mail_get_mailbox`, and confirm quota/signature fields are present.
+3. List inbox and sent threads, then read one thread. Confirm reading does not change unread state. Test a cursor continuation with the same filters.
+4. Save a reply draft using the original `threadId` and `messageId`; read it back; confirm signature preservation when `signatureHtml` is omitted. Send it with `sourceDraft`, then verify the task is sent and the draft is consumed. Reusing the draft should return a conflict.
+5. Send a single message with multiple To addresses. Send a two-recipient bulk task with an interval; cancel the remaining items. Test recall within the window and confirm the returned editor content.
+6. Forward a message with an attachment: download the attachment, upload it to the mailbox, save the forward draft, and send after review.
+7. Mark threads read/unread, star, add/remove tags, trash and restore. Delete a test email and a test draft only after explicit confirmation.
+8. Complete a bulk task, create a manual follow-up from one `itemId`, and confirm a single-task follow-up is rejected. Configure an automatic follow-up plan, list it, then cancel it before sending.
+9. Trigger a rate limit or invalid mailbox ID and confirm the `MAIL_*` code and `requestId` survive. Never automatically retry a send or destructive operation.

@@ -1,4 +1,4 @@
 interface:
   display_name: "hiCreator"
-  short_description: "Discover, evaluate, and organize creators with hiCreator"
-  default_prompt: "Use $hicreator to research creators and organize my shortlist."
+  short_description: "Research creators and run platform-mailbox outreach with hiCreator"
+  default_prompt: "Use $hicreator to research creators, organize my shortlist, and manage outreach email from my HiCreator platform mailbox."

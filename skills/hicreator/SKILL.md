@@ -1,11 +1,11 @@
 ---
 name: hicreator
-description: Discover and evaluate Instagram, YouTube, TikTok, and Twitter/X creators with hiCreator; match emails to profiles, query recent posts, details, and reports, and organize, share, or export favorites.
+description: Discover and evaluate Instagram, YouTube, TikTok, and Twitter/X creators with hiCreator; match emails to profiles, query recent posts, details, and reports, organize favorites, and read, reply to, send, and organize email from a HiCreator platform mailbox.
 ---
 
 # hiCreator
 
-Use the connected hiCreator MCP tools for creator research and Workspace favorite folders. Choose the tools needed for the user's request; searching, analyzing, and saving are independent operations, not mandatory steps.
+Use the connected hiCreator MCP tools for creator research, Workspace favorite folders, and platform mailbox email. Choose the tools needed for the user's request; searching, analyzing, saving, and emailing are independent operations, not mandatory steps.
 
 ## Connection
 
@@ -25,6 +25,8 @@ When the user asks which Skill version is installed, read `~/.hicreator/manifest
 
 API keys belong in the client's credential UI or the user's own local interactive terminal, never in chat, command arguments, or displayed configuration. The connection uses a Developer API Key bound to its user and Workspace; it requires a paid Workspace. Do not supply user or Workspace IDs in tool inputs.
 
+Mailbox tools are conditional. The server advertises them only when the API key's user belongs to a Workspace with at least one HiCreator platform mailbox. With the default `full` profile, the advertised set contains the 22 creator tools above plus up to 22 `mail_` tools; `core` exposes the creator tools and 10 mailbox read/draft tools. If mailbox work is requested and no `mail_` tool is advertised, explain that the key's user has no available platform mailbox (or that the deployment restricts the surface), and that the user must bind or select a platform mailbox and reload MCP tool discovery. Do not call creator tools as a substitute, and do not attempt personal Gmail, Outlook, or SMTP mailboxes: this surface operates only on HiCreator platform mailboxes.
+
 ## Choose a tool
 
 | User intent | Tools |
@@ -41,6 +43,12 @@ API keys belong in the client's credential UI or the user's own local interactiv
 | Organize favorites | `create_creator_folder`, `rename_creator_folder`, `add_creators_to_folder`, `remove_creator_from_folder`, `remove_creators_from_folder`, `delete_creator_folder` |
 | Share a folder | `set_creator_folder_sharing` |
 | Export a folder to Excel | `export_creator_folder`, then `get_creator_folder_export` |
+| Select a platform mailbox or check its quota/signature | `mail_list_mailboxes`, `mail_get_mailbox` |
+| Find or read conversations | `mail_list_threads`, `mail_read_thread` |
+| Work with drafts, attachments, or forwards | `mail_list_drafts`, `mail_get_draft`, `mail_save_draft`, `mail_delete_draft`, `mail_forward_draft`, `mail_attachment` |
+| Send, reply, schedule, cancel, or recall | `mail_send_task`, `mail_list_tasks`, `mail_get_task`, `mail_stop_task` |
+| Organize conversations or signature | `mail_update_thread`, `mail_trash_thread`, `mail_update_thread_tags`, `mail_tags`, `mail_delete_email`, `mail_update_signature` |
+| Follow up on outreach | `mail_create_followup`, `mail_manage_followups` |
 
 ## Platform support
 
@@ -105,6 +113,37 @@ Optional `columns` selects export fields in array order, e.g. `[{"key":"username
 
 Save the returned job ID and call `get_creator_folder_export` for that same folder and job. A queued or running job is pending, not failed. On success, return the temporary download URL and filename; on failure, report the error. Do not create a second export while the first is pending. An optional `request_id` permits replay of the exact same export request; never reuse it for changed parameters.
 
+## Platform mailbox
+
+Use only the advertised `mail_` tools. Except `mail_list_mailboxes`, every call needs the opaque `mailbox_id` returned by it. Keep the selected mailbox in the current conversation; if several are available, ask which one and do not switch silently. `mail_get_mailbox` reports that mailbox's send quota, remaining allowance, recipient limit, and shared default signature. Sending uses the mailbox's daily allowance and the Workspace's free/credit rules; mailbox tools do not consume Developer API credits. Check quota before a bulk or scheduled send.
+
+### Read and reply
+
+- `mail_list_threads` searches the selected mailbox. Use `page`/`pageSize` or the opaque `next_cursor` returned by the response; pass `next_cursor` unchanged with the same mailbox, page size, and filters. `scope` selects inbox, sent, starred, archive, spam, trash, or unlinked views. `mail_read_thread` returns the conversation and its messages, directions, bodies, and attachment metadata; reading does not mark it read.
+- Use message `id` values from `mail_read_thread` for replies, single-email deletion, and attachment downloads. Do not invent or reuse IDs from another mailbox.
+- For a reply, send both `replyThreadId` (the conversation) and `replyToMessageId` (the original message) from the read result; the server verifies the pair. For reply-all, build To/Cc from the original sender, To, and Cc, remove the selected mailbox's address and duplicates, and show the final recipient list before sending.
+- `mail_attachment` downloads with `action: "download"`, the original `threadId` and `messageId`, and the attachment `index`. Uploads use `action: "upload"`, a filename, optional MIME type, and base64 bytes; the returned attachment ID is what drafts and sends reference. Forwarded attachments must be downloaded and uploaded to the selected mailbox first.
+
+### Drafts, sending, and tasks
+
+- Use `mail_save_draft` for a new or reply draft; include `id` to replace an existing draft. A reply draft requires both `replyThreadId` and `replyToMessageId`. Omitting `signatureHtml` on update preserves the stored signature; `null` clears it. `mail_delete_draft` is permanent and requires explicit confirmation.
+- To send an existing draft, pass `sourceDraft: { id, updatedAt }` using the draft's `updated_at` exactly. The server validates the version and consumes the draft in the same transaction; `409` means it changed or was already used, so reload it instead of replaying.
+- `mail_forward_draft` creates a draft with the original message quoted; it does not send. The user can review it in Web, and the normal send task is a separate step.
+- Before `mail_send_task`, show the final To/Cc/Bcc, subject, body or a clear preview, attachment names, and any schedule, then get explicit confirmation. Use `kind: "single"` for one message; put multiple To addresses in that recipient item's `to`. Use `kind: "bulk"` for separate messages, one recipient per item, with the required `intervalMinutes`. Reply sends use the original `replyThreadId` and `replyToMessageId`.
+- Every send requires a new UUID `idempotencyKey`. Reuse the same key only for an exact retry of unchanged input; changed recipients, subject, body, attachments, or schedule require a new key. Never automatically retry a send after a timeout, disconnect, or uncertain result.
+- `mail_list_tasks` and `mail_get_task` track delivery. Task items distinguish sent, failed, skipped, and uncertain. `uncertain` means the outcome is unknown: inspect the sent mailbox before deciding anything, and do not send again under a new key.
+- `mail_stop_task` cancels remaining items or recalls a send still inside its recall window (immediate sends normally have 30 seconds). A successful recall returns recoverable editor content; a cancel only affects items that have not sent.
+- Manual follow-up (`mail_create_followup`) starts from a completed **bulk** task: use `itemId` values from `mail_get_task`, an interval, and a new UUID `idempotencyKey`. Single-message root tasks are not supported by this tool. Auto follow-up (`mail_manage_followups`) can list, configure a plan for a task or conversation with `delayDays` 1–30 or `delayHours` 1–720 and `previous`/`custom` content, or cancel a plan that has not started sending.
+
+### Organize and limits
+
+- `mail_update_thread` renames a conversation, marks up to 20 read or unread, or stars/unstars one thread. `mail_trash_thread` moves up to 20 conversations to the local Workspace trash or restores them; it is reversible and does not delete the provider copy. `mail_delete_email` permanently deletes one email from a conversation and requires explicit confirmation with the exact `threadId` and `emailId`.
+- `mail_tags` lists, creates, or deletes tags; `mail_update_thread_tags` adds or removes up to 20 tags on up to 20 conversations. Deleting a tag removes its associations. `mail_update_signature` changes the mailbox's shared Web composition default, so confirm both the HTML and enabled state first.
+- Default MCP limits are 120 reads/minute per user (600 per Workspace), 60 writes/minute per user (300 per Workspace), and 30 sends/minute per user (120 per Workspace); deployment settings can differ. On `MAIL_RATE_LIMITED`, wait and retry the same logical operation, not a fan-out.
+- Mail errors keep their `MAIL_*` code and `requestId`. Common codes include `MAIL_ACCOUNT_NOT_FOUND`, `MAIL_NO_MAILBOX`, `MAIL_THREAD_NOT_FOUND`, `MAIL_DRAFT_NOT_FOUND`, `MAIL_TASK_NOT_FOUND`, `MAIL_SEND_NOT_AUTHORIZED`, `MAIL_SEND_UNCERTAIN`, and `MAIL_RATE_LIMITED`. Explain the failure; never retry sends, recalls, or destructive calls automatically.
+
+Read [platform mailbox reference](references/mail.md) for all 22 tools, key inputs, response fields, and the validation checklist.
+
 ## Cost and retries
 
 AI and similar search default to 2 credits per returned creator on X and 0.5 on Instagram, YouTube, and TikTok. `filters.emailOnly: true` adds 4 credits per returned creator (default totals of 6 on X and 4.5 on the other platforms). TikTok `filters.videoCartOnly: true` adds 1 credit per returned creator (default total of 1.5 with the cart filter alone or 5.5 with both filters). The requested limit is reserved at the price for the selected filters, and unused slots are refunded at that price.
@@ -112,6 +151,8 @@ AI and similar search default to 2 credits per returned creator on X and 0.5 on 
 Recent-post queries default to 0.1 credits per successful query, including an empty list. Failed queries are refunded. Reverse email lookup costs 1 credit per matched email, regardless of how many creators match. Unmatched emails are refunded. Email lookup is 0.5 credits per valid profile URL even when no email is found. Creator and video details default to 0.1 credits per successful query. TikTok `include_video_cart: true` doubles the base price (default 0.2), including unknown results. A new audience report is 40 credits and a new fake-follower report is 30 credits. The server determines which reports already purchased by the Workspace can be reused without a new purchase. Configured server pricing and returned billing information take precedence over these defaults.
 
 Developer API limits are 30 requests per minute per Key and 120 per minute per Workspace; a `429` is not charged. AI and similar search share a 60-second business budget; a timeout is refunded and does not become a background paid job. Mention the rate limit when planning batches and do not fan out paid calls to work around a `429`.
+
+Mailbox tools do not consume Developer API credits. Sending is governed by the selected platform mailbox's daily allowance and the Workspace's free/credit rules; use `mail_get_mailbox` rather than assuming capacity.
 
 Mention billing before a paid operation or when asked. State the operation and quantity; if the user has already specified them, proceed without asking again. Do not automatically add paid analysis or enrichment to a general discovery request.
 
