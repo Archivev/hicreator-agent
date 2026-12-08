@@ -30,7 +30,7 @@ Each item is a creator card plus:
 | `averageEngagementRate` | number or null | Ratio; `0.045` means 4.5%. Do not relabel it as a percentage. |
 | `region` | string or null | Stored creator region. |
 | `language` | string or null | Primary content language. |
-| `creatorDescription` | string or null | Stored AI creator description, not a live summary. |
+| `aiDescription` | string or null | Stored AI creator description, not a live summary. Folder member items name the same value `creatorDescription`; the Excel export column is `ai_description`. |
 | `accountPositioning` | string[] | Stored positioning labels or roles. |
 | `gender`, `ageRange`, `ethnicity` | string or null | Stored demographic classifications. |
 | `creatorType`, `faceVisibility` | string or null | Stored classifications. |
@@ -43,7 +43,18 @@ Platform-specific card fields:
 - TikTok: `hasVideoCart` (`boolean | null`) is stored historical cart evidence. A stored `true` and a later live `false` can both be valid.
 - Twitter/X: `accountBasedIn`, `hasPaidPartnership`, `latestPaidPartnership`, `bannerUrl`, `accountType`, `followingCount`, `averageViewCount`, `medianViewCount`, `canDm`, `isVerified`, `isBlueVerified`, `lastOriginalPublishedAt`, `lastActivityAt`, `capturedAt`, `contentVerticals`, `recurringTopics`, `contentStyles`. X `content` items may include `paidPartnership`, `possiblySensitive`, and `media`.
 
-Missing or absent fields are unknown. Do not convert them to zero, `false`, or an empty string. Do not call a detail or email endpoint automatically just to fill card fields.
+Search cards vary by platform and data source: fields such as `avatarUrl`, `content`, `emailSource`, and `externalLinks` can be absent entirely, not merely `null`. Missing or absent fields are unknown. Do not convert them to zero, `false`, or an empty string. Do not call a detail or email endpoint automatically just to fill card fields.
+
+## Folder member items
+
+`list_creators_in_folder` returns `items[].creator` using the stored product card, which is richer than a search card and uses different names:
+
+- Identity: `id`, `username`, `fullName`, `biography`, `email`, `emailSource`, `avatarUrl`, `profileUrl`, `externalLinks`, `providerHasOfficialEmail`.
+- Performance: `followerCount`, `averagePlayCount`, `medianPlayCount`, `averageEngagementRate`, `region`, `language`.
+- Classification: `gender`, `ageRange`, `ethnicity`, `creatorType`, `faceVisibility`, `accountPositioning`, `creatorDescription` (not `aiDescription`), `contentVerticals`, `recurringTopics`, `productCategories`, `contentFormats`, `visualStyles`, `recurringScenes`.
+- Optional: `translationZh` (`fields` carry translated copies of the classification text) and `content[]` with `id`, `code`, `caption`, `coverUrl`, `contentUrl`, `playCount`, `likeCount`, `commentCount`, `engagementRate`, `durationSeconds`, `publishedAt`, `isPinned`.
+
+Each item also has `savedAt` and `ingestionStatus`; the response adds `total`, `platformCounts` (per-platform member counts), and `nextCursor`. Folder members are existing stored creators, so these cards may include fields a fresh search does not return.
 
 ## Creator detail
 

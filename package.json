@@ -1,6 +1,6 @@
 {
   "name": "hicreator-agent",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "hiCreator MCP server and Agent Skill for influencer search, creator emails, audience reports, and platform-mailbox outreach in Claude Code, Cursor, and Codex.",
   "type": "module",
   "bin": {
