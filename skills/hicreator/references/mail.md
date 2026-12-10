@@ -70,6 +70,7 @@ Reading is not a read receipt. Use `mail_update_thread` with `mark_read` or `mar
 - `idempotencyKey` is required and must be a UUID. Reuse it only for an exact retry of the same request. Any change to recipients, content, attachments, or schedule needs a new key.
 - To send an existing draft, pass `sourceDraft: { id, updatedAt }`; `updatedAt` must be the draft's exact `updated_at`. The server validates the version and consumes the draft atomically. A `409` means it changed or was already used; reload it.
 - `scheduledAt` schedules the task. `intervalMinutes` spaces bulk items. `autoFollowup` can attach automatic follow-up settings.
+- If a scheduled recipient's email match changes before dispatch, the affected item fails before sending. Check the item in the original task, confirm the intended creator and address, then create a new send for that item. Check item statuses so recipients already sent by the original task are left alone.
 - Immediate sends normally retain a 30-second recall window: the task stays `running` with `next_send_at` and `recall_until` set until then. This is normal; do not treat it as stuck or resubmit. `mail_stop_task` with `recall` returns recoverable editor content; `cancel` only stops items that have not sent.
 - Never automatically retry after a timeout, disconnect, or uncertain result. `MAIL_SEND_UNCERTAIN` means the outcome is unknown; inspect the task and sent mailbox first.
 
