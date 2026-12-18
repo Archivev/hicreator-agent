@@ -39,20 +39,28 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
       - name: Verify runtime versions and OIDC availability
         run: |
           node -v
           npm -v
-          npm config get registry
+          REGISTRY="$(npm config get registry)"
+          echo "registry=${REGISTRY}"
+          test "$REGISTRY" = "https://registry.npmjs.org/" || {
+            echo "Unexpected npm registry: ${REGISTRY}"
+            exit 1
+          }
+          test -z "${NODE_AUTH_TOKEN:-}" || {
+            echo "NODE_AUTH_TOKEN is unexpectedly set; omit static/placeholder tokens for OIDC Trusted Publishing"
+            exit 1
+          }
           test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || {
             echo "Missing ACTIONS_ID_TOKEN_REQUEST_URL (check id-token: write permission)"
             exit 1
           }
           node -e '
-            const [maj, min, pat] = process.argv[1].split(".").map(Number);
+            const [maj, min, pat] = process.argv[1].split("-")[0].split(".").map(Number);
             if (maj < 11 || (maj === 11 && min < 5) || (maj === 11 && min === 5 && pat < 1)) {
               console.error("npm >= 11.5.1 is required for Trusted Publishing, got", process.argv[1]);
               process.exit(1);
@@ -108,27 +116,38 @@ jobs:
             echo "dry_run=${DRY_RUN}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Check package contents and publish (dry run)
-        if: steps.meta.outputs.dry_run == 'true'
-        env:
-          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
-        run: npm publish --dry-run --tag "$DIST_TAG"
-
-      - name: Ensure version is not already published
-        if: steps.meta.outputs.dry_run != 'true'
+      - name: Check registry version status
+        id: registry
         env:
           PKG_NAME: ${{ steps.meta.outputs.name }}
           PKG_VERSION: ${{ steps.meta.outputs.version }}
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
         run: |
           PUBLISHED="$(npm view "${PKG_NAME}" versions --json)"
-          PKG_VERSION="$PKG_VERSION" PUBLISHED="$PUBLISHED" node -e '
+          ALREADY_PUBLISHED="$(PKG_VERSION="$PKG_VERSION" PUBLISHED="$PUBLISHED" node -p '
             const raw = JSON.parse(process.env.PUBLISHED);
             const versions = Array.isArray(raw) ? raw : [raw];
-            if (versions.includes(process.env.PKG_VERSION)) {
-              console.error(`Version ${process.env.PKG_VERSION} is already published on npm.`);
-              process.exit(1);
-            }
-          '
+            versions.includes(process.env.PKG_VERSION) ? "true" : "false";
+          ')"
+          echo "already_published=${ALREADY_PUBLISHED}" >> "$GITHUB_OUTPUT"
+          if [ "$ALREADY_PUBLISHED" = "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "Version ${PKG_VERSION} is already published on npm."
+            exit 1
+          fi
+
+      - name: Check package contents and publish (dry run)
+        if: steps.meta.outputs.dry_run == 'true'
+        env:
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+          ALREADY_PUBLISHED: ${{ steps.registry.outputs.already_published }}
+        run: |
+          if [ "$ALREADY_PUBLISHED" = "true" ]; then
+            echo "Version ${PKG_VERSION} is already published; running npm pack --dry-run (skipping npm publish --dry-run overwrite check)."
+            npm pack --dry-run
+          else
+            npm publish --dry-run --tag "$DIST_TAG"
+          fi
 
       - name: Publish to npm
         if: steps.meta.outputs.dry_run != 'true'
