@@ -1,0 +1,137 @@
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run checks and npm publish --dry-run without publishing'
+        type: boolean
+        required: true
+        default: true
+      dist_tag:
+        description: 'Optional npm dist-tag (defaults to latest, or prerelease identifier)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Required for npm Trusted Publishing (OIDC)
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Verify runtime versions and OIDC availability
+        run: |
+          node -v
+          npm -v
+          npm config get registry
+          test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || {
+            echo "Missing ACTIONS_ID_TOKEN_REQUEST_URL (check id-token: write permission)"
+            exit 1
+          }
+          node -e '
+            const [maj, min, pat] = process.argv[1].split(".").map(Number);
+            if (maj < 11 || (maj === 11 && min < 5) || (maj === 11 && min === 5 && pat < 1)) {
+              console.error("npm >= 11.5.1 is required for Trusted Publishing, got", process.argv[1]);
+              process.exit(1);
+            }
+          ' "$(npm -v)"
+
+      - name: Run checks
+        run: npm run check
+
+      - name: Resolve version and dist-tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
+        run: |
+          PKG_NAME="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).name")"
+          PKG_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            EXPECTED_REF="refs/tags/v${PKG_VERSION}"
+            if [ "$GITHUB_REF" != "$EXPECTED_REF" ]; then
+              echo "Tag ${GITHUB_REF} does not match package.json version ${PKG_VERSION} (expected ${EXPECTED_REF})"
+              exit 1
+            fi
+          elif [ "$DRY_RUN" != "true" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Manual non-dry-run publish must run from main (got ${GITHUB_REF})"
+            exit 1
+          fi
+
+          if [ -n "$INPUT_DIST_TAG" ]; then
+            DIST_TAG="$INPUT_DIST_TAG"
+          elif [[ "$PKG_VERSION" == *-* ]]; then
+            PRERELEASE="${PKG_VERSION#*-}"
+            DIST_TAG="${PRERELEASE%%.*}"
+            if [[ "$DIST_TAG" =~ ^[0-9]+$ ]] || [ -z "$DIST_TAG" ]; then
+              DIST_TAG="next"
+            fi
+          else
+            DIST_TAG="latest"
+          fi
+
+          if ! [[ "$DIST_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid dist-tag: ${DIST_TAG}"
+            exit 1
+          fi
+
+          {
+            echo "name=${PKG_NAME}"
+            echo "version=${PKG_VERSION}"
+            echo "dist_tag=${DIST_TAG}"
+            echo "dry_run=${DRY_RUN}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check package contents and publish (dry run)
+        if: steps.meta.outputs.dry_run == 'true'
+        env:
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: npm publish --dry-run --tag "$DIST_TAG"
+
+      - name: Ensure version is not already published
+        if: steps.meta.outputs.dry_run != 'true'
+        env:
+          PKG_NAME: ${{ steps.meta.outputs.name }}
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          PUBLISHED="$(npm view "${PKG_NAME}" versions --json)"
+          PKG_VERSION="$PKG_VERSION" PUBLISHED="$PUBLISHED" node -e '
+            const raw = JSON.parse(process.env.PUBLISHED);
+            const versions = Array.isArray(raw) ? raw : [raw];
+            if (versions.includes(process.env.PKG_VERSION)) {
+              console.error(`Version ${process.env.PKG_VERSION} is already published on npm.`);
+              process.exit(1);
+            }
+          '
+
+      - name: Publish to npm
+        if: steps.meta.outputs.dry_run != 'true'
+        env:
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: npm publish --tag "$DIST_TAG"
