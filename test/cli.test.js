@@ -31,3 +31,60 @@ test("does not write Skill or client configuration before verification", async (
     { code: "ENOENT" },
   );
 });
+
+test("defaults to OAuth mode when no API key is set and writes no static Authorization header", async () => {
+  const home = await mkdtemp(join(tmpdir(), "hicreator-agent-oauth-default-"));
+  const result = await setup({
+    home,
+    env: {},
+    clients: ["codex", "claude", "cursor"],
+    verifyOAuth: async () => ({
+      authMode: "oauth",
+      authorizationServer: "https://app.example.com",
+    }),
+    report: () => {},
+  });
+
+  assert.equal(result.authMode, "oauth");
+  assert.equal(result.verified, true);
+  assert.equal(result.toolCount, null);
+  assert.equal(result.authorizationServer, "https://app.example.com");
+
+  const codex = await readFile(join(home, ".codex", "config.toml"), "utf8");
+  assert.match(codex, /url = "https:\/\/mcp\.hicreator\.ai\/mcp"/u);
+  assert.doesNotMatch(codex, /Authorization|http_headers/u);
+
+  const claude = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+  assert.deepEqual(claude.mcpServers.hicreator, {
+    type: "http",
+    url: "https://mcp.hicreator.ai/mcp",
+  });
+
+  const cursor = JSON.parse(
+    await readFile(join(home, ".cursor", "mcp.json"), "utf8"),
+  );
+  assert.deepEqual(cursor.mcpServers.hicreator, {
+    url: "https://mcp.hicreator.ai/mcp",
+  });
+});
+
+test("explicit authMode oauth overrides ambient HICREATOR_API_KEY and blocks writes on failed discovery", async () => {
+  const home = await mkdtemp(join(tmpdir(), "hicreator-agent-oauth-override-"));
+  await assert.rejects(() => setup({
+    home,
+    env: { HICREATOR_API_KEY: "hc_ambient_key_long_enough" },
+    authMode: "oauth",
+    clients: ["codex"],
+    verifyOAuth: async () => {
+      throw new McpConnectionError("OAuth discovery unavailable.", {
+        kind: "protocol",
+      });
+    },
+    report: () => {},
+  }), /OAuth discovery unavailable/u);
+
+  await assert.rejects(
+    () => readFile(join(home, ".codex", "config.toml")),
+    { code: "ENOENT" },
+  );
+});

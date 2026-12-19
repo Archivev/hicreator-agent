@@ -1,15 +1,15 @@
 # hiCreator MCP Server and Agent Skill
 
-hiCreator is an influencer marketing tool. This repository connects its creator data for Instagram, TikTok, YouTube and X to AI agents through a remote MCP server (22 creator tools, plus up to 22 platform-mailbox tools when available) and an Agent Skill.
+hiCreator is an influencer marketing tool. This repository connects its creator data for Instagram, TikTok, YouTube and X to AI agents through a remote MCP server (22 creator, report, and folder tools, plus `list_workspaces` on OAuth sessions and up to 22 platform-mailbox tools when available) and an Agent Skill.
 
 [Website](https://hicreator.ai?utm_source=github&utm_medium=readme) · [Setup guide](https://hicreator.ai/skills?utm_source=github&utm_medium=readme) · [API docs](https://hicreator.ai/api-docs?utm_source=github&utm_medium=readme)
 
-Connect AI agents to hiCreator creator discovery, profile and video details, recent posts, contact emails, reverse lookup by email, audience and fake-follower reports, favorite-folder workflows, and platform-mailbox reading, replies, sending, organization, and follow-ups. The installer provides verified one-step setup for Codex, Claude Code, and Cursor. Any client that supports remote Streamable HTTP MCP with a custom `Authorization` header can use the same tools.
+Connect AI agents to hiCreator creator discovery, profile and video details, recent posts, contact emails, reverse lookup by email, audience and fake-follower reports, favorite-folder workflows, and platform-mailbox reading, replies, sending, organization, and follow-ups. The installer provides verified one-step setup for Codex, Claude Code, and Cursor using browser OAuth 2.1 by default (or a Developer API key for headless environments). Any client that supports remote Streamable HTTP MCP with OAuth 2.1 or a custom `Authorization` header can use the same tools.
 
 ## Requirements
 
 - Node.js 20 or newer.
-- A hiCreator Developer API key beginning with `hc_`.
+- A hiCreator account for browser OAuth 2.1 sign-in (default), or a hiCreator Developer API key beginning with `hc_` for API-key mode.
 - Codex, Claude Code, or Cursor for verified one-step setup, or another compatible MCP client for guided setup.
 
 ## Install
@@ -18,7 +18,7 @@ Connect AI agents to hiCreator creator discovery, profile and video details, rec
 npx -y hicreator-agent@latest setup
 ```
 
-The installer detects supported clients, shows masked `*` feedback while the API key is entered, validates its format, and verifies the remote MCP connection using only protocol initialization and tool discovery. Invalid keys can be entered again, and temporary network or server failures retry the connection check up to three times. Client configuration is written only after verification succeeds.
+By default, `setup` detects supported clients, verifies the remote MCP OAuth 2.1 discovery endpoints (retrying transient network or server failures up to three times), installs the hiCreator Agent Skill, and writes clean OAuth MCP entries (no static `Authorization` header) to each detected client. After setup finishes, complete browser sign-in in your client (for example `codex mcp login hicreator`, `/mcp` in Claude Code, or MCP Settings in Cursor) and start a new session. OAuth sessions can list and switch across all Workspaces the signed-in user belongs to via `list_workspaces` and optional `workspace_id` parameters; paid tools deduct Workspace credits normally.
 
 To choose clients explicitly:
 
@@ -26,7 +26,15 @@ To choose clients explicitly:
 npx -y hicreator-agent@latest setup --clients codex,claude,cursor
 ```
 
-The API key is stored only in the selected clients' local configuration files. On macOS/Linux the installer applies owner-only file permissions; on Windows files inherit the user profile’s access controls. It never includes the key in command arguments or output.
+### API Key mode (headless / single Workspace)
+
+To connect with a Developer API key (`hc_...`) bound to a single paid Workspace instead of browser OAuth:
+
+```bash
+npx -y hicreator-agent@latest setup --auth api-key
+```
+
+You can also supply `HICREATOR_API_KEY` in the environment (when set, `setup` uses API-key mode automatically unless `--auth oauth` is passed). Interactive API-key setup shows masked `*` feedback, validates key format, and verifies the connection using only free protocol initialization and tool discovery before writing client configuration. The API key is stored only in the selected clients' local configuration files. On macOS/Linux the installer applies owner-only file permissions; on Windows files inherit the user profile’s access controls. It never includes the key in command arguments or output.
 
 ## Installed CLI
 
@@ -53,7 +61,7 @@ npx skills add Archivev/hicreator-agent
 
 This command installs only the Agent Skill files. It does not connect the hiCreator MCP tools. Append `-g` to make the Skill available across projects.
 
-Run the setup command above with your API key to connect the tools. If you already ran setup, you do not need to install again.
+Run `npx -y hicreator-agent@latest setup` above to configure OAuth (or `--auth api-key` for API-key mode) and connect the tools. If you already ran setup, you do not need to install again.
 
 ## Updates
 
@@ -73,7 +81,7 @@ npx -y hicreator-agent@latest prepare --json
 npx -y hicreator-agent@latest status
 ```
 
-Shows the installer state for each client: Skill presence and integrity, whether the MCP entry is managed, configured, unmanaged, or missing, and the configured URL. When a stored API key or `HICREATOR_API_KEY` is available, it also runs the same free `initialize` + `tools/list` check used by setup and reports the tool count. Setup verification requires the 22 creator tools; mailbox tools are additional and appear only when the key's user has a platform mailbox. Use `--json` for scripts and `--skip-verify` to inspect without network access. The output never includes the API key. Installed CLI users can run `hic status`.
+Shows the installer state for each client: Skill presence and integrity, whether the MCP entry is managed, configured, unmanaged, or missing, the auth mode (`oauth` or `api-key`), and the configured URL. For OAuth entries, `status` verifies the MCP OAuth 2.1 discovery endpoints. When a stored API key or `HICREATOR_API_KEY` is available, it runs the free `initialize` + `tools/list` check and reports the tool count. API-key setup verification requires the 22 creator tools; mailbox tools appear only when the user has a platform mailbox. Use `--json` for scripts and `--skip-verify` to inspect without network access. The output never includes the API key. Installed CLI users can run `hic status`.
 
 ## Uninstall
 
@@ -93,7 +101,7 @@ Favorite-folder tools support creation, cursor pagination, folder details, renam
 
 ## Platform mailbox
 
-When the API key's user has at least one HiCreator platform mailbox, the same `/mcp` connection advertises up to 22 additional `mail_` tools. No second connector is needed. The default `full` profile exposes all 22; an operator can set `MAIL_MCP_TOOL_PROFILE=core` to expose only the 10 read/draft mailbox tools. Workspaces without a platform mailbox keep the 22 creator tools and see no mailbox tools. Personal Gmail, Outlook, and SMTP mailboxes are not exposed through this surface.
+When the authenticated user has at least one HiCreator platform mailbox in an accessible Workspace, the same `/mcp` connection advertises up to 22 additional `mail_` tools. No second connector is needed. The default `full` profile exposes all 22; an operator can set `MAIL_MCP_TOOL_PROFILE=core` to expose only the 10 read/draft mailbox tools. Workspaces without a platform mailbox keep the creator tools and see no mailbox tools. Personal Gmail, Outlook, and SMTP mailboxes are not exposed through this surface.
 
 The tools select a platform mailbox with `mail_list_mailboxes`, then read and search conversations, read messages, manage drafts and attachments, send replies and scheduled or bulk outreach, cancel or recall tasks, organize threads with tags and trash, and create manual or automatic follow-ups. Mailbox calls do not consume Developer API credits. Sending uses the selected mailbox's daily allowance and the Workspace's free/credit rules; call `mail_get_mailbox` for quota instead of assuming capacity. Sends and permanent deletes require explicit user confirmation, and manual follow-up currently requires a completed bulk root task. See the [platform mailbox guide](skills/hicreator/references/mail.md) for all tools, inputs, limits, errors, and the validation checklist.
 
@@ -128,10 +136,10 @@ For clients outside the verified list, add the remote MCP server using the clien
 
 - Transport: Streamable HTTP
 - URL: `https://mcp.hicreator.ai/mcp`
-- Header: `Authorization: Bearer <HICREATOR_API_KEY>`
+- Auth: OAuth 2.1 browser sign-in (recommended; omit static headers), or `Authorization: Bearer <HICREATOR_API_KEY>` for API-key clients
 
-Keep the API key in the client's local secret or header configuration. Do not paste it into an AI conversation. If the client also implements the Agent Skills specification, install the Skill with `npx skills add Archivev/hicreator-agent`, or copy `skills/hicreator/` manually into its supported skills directory; the MCP tools still work when Agent Skills are unavailable.
+Keep API keys in the client's local secret or header configuration. Do not paste them into an AI conversation. If the client also implements the Agent Skills specification, install the Skill with `npx skills add Archivev/hicreator-agent`, or copy `skills/hicreator/` manually into its supported skills directory; the MCP tools still work when Agent Skills are unavailable.
 
 ### WorkBuddy
 
-WorkBuddy uses a custom connector configured inside the app, so the installer does not write its settings. Open 「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」and enter the URL and header above. Once the official hiCreator Connector is listed in the WorkBuddy marketplace, install it there instead. The guided page is https://app.hicreator.ai/integrations/skills.
+WorkBuddy uses a custom connector configured inside the app, so the installer does not write its settings. Open 「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」and enter the URL above (with OAuth sign-in or an API key header). Once the official hiCreator Connector is listed in the WorkBuddy marketplace, install it there instead. The guided page is https://app.hicreator.ai/integrations/skills.

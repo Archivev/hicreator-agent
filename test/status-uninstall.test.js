@@ -181,3 +181,43 @@ test("uninstall leaves an unmanaged Codex entry untouched", async () => {
   assert.equal(await readFile(path, "utf8"), content);
   assert.equal(await pathExists(join(home, ".hicreator")), false);
 });
+
+test("status verifies OAuth installs without an API key and uninstall cleans them up", async () => {
+  const home = await temporaryHome();
+  await setup({
+    home,
+    env: {},
+    clients: ["codex", "claude"],
+    verifyOAuth: async () => ({
+      authMode: "oauth",
+      authorizationServer: "https://app.example.com",
+    }),
+    report: () => {},
+  });
+
+  const checked = [];
+  const inspected = await status({
+    home,
+    clients: ["codex", "claude"],
+    env: {},
+    verifyOAuth: async (url) => {
+      checked.push(url);
+      return { authMode: "oauth", authorizationServer: "https://app.example.com" };
+    },
+  });
+
+  assert.equal(inspected.authMode, "oauth");
+  assert.equal(inspected.credentialSource, null);
+  assert.equal(inspected.clients.codex.state, "managed");
+  assert.equal(inspected.clients.codex.authMode, "oauth");
+  assert.equal(inspected.clients.claude.state, "configured");
+  assert.equal(inspected.clients.claude.authMode, "oauth");
+  assert.equal(inspected.connection.verified, true);
+  assert.equal(inspected.connection.authMode, "oauth");
+  assert.deepEqual(checked, ["https://mcp.hicreator.ai/mcp"]);
+
+  const removed = await uninstall({ home, clients: ["codex", "claude"] });
+  assert.equal(removed.ok, true);
+  assert.equal(removed.clients.codex.state, "removed");
+  assert.equal(removed.clients.claude.state, "removed");
+});

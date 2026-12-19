@@ -19,15 +19,26 @@ import {
   removeInstallation,
   syncSkill,
 } from "./install-skill.js";
-import { verifyMcp } from "./mcp-check.js";
+import { verifyMcp, verifyMcpOAuth } from "./mcp-check.js";
 import {
   readMaskedSecret,
+  resolveOAuthConnection,
   resolveSetupConnection,
 } from "./setup-flow.js";
+
+const AUTH_MODES = ["oauth", "api-key"];
 
 const packageVersion = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
+
+function parseAuthMode(value) {
+  const normalized = String(value).trim().toLowerCase();
+  if (!AUTH_MODES.includes(normalized)) {
+    throw new Error(`Unsupported auth mode: ${value}. Use oauth or api-key.`);
+  }
+  return normalized;
+}
 
 function parseOptions(argv) {
   const [command, ...rest] = argv;
@@ -36,11 +47,15 @@ function parseOptions(argv) {
     const argument = rest[index];
     if (argument === "--json") options.json = true;
     else if (argument === "--skip-verify") options.skipVerify = true;
-    else if (argument === "--clients" || argument === "--mcp-url") {
+    else if (argument === "--clients" || argument === "--mcp-url" || argument === "--auth") {
       const value = rest[index + 1];
       if (!value) throw new Error(`${argument} requires a value.`);
-      options[argument === "--clients" ? "clients" : "mcpUrl"] = value;
+      if (argument === "--clients") options.clients = value;
+      else if (argument === "--mcp-url") options.mcpUrl = value;
+      else options.authMode = parseAuthMode(value);
       index += 1;
+    } else if (argument?.startsWith("--auth=")) {
+      options.authMode = parseAuthMode(argument.slice("--auth=".length));
     } else if (argument === "--api-key" || argument?.startsWith("--api-key=")) {
       throw new Error("Do not pass API keys as command arguments.");
     } else {
@@ -67,12 +82,46 @@ function validateMcpUrl(value) {
   return url.href;
 }
 
+function oauthNextStepLine(client) {
+  if (client === "codex") {
+    return '- Codex: run "codex mcp login hicreator" (or sign in from Codex), then start a new session.';
+  }
+  if (client === "claude") {
+    return '- Claude Code: run "/mcp" and authenticate hicreator, then start a new session.';
+  }
+  return "- Cursor: open MCP Settings and click Connect / Authorize on hicreator.";
+}
+
 function printResult(result, json) {
   if (json) process.stdout.write(`${JSON.stringify(result)}\n`);
-  else {
+  else if (!result.configPaths) {
+    const targets = result.clients
+      .map((client) => `- ${client}: ${result.targets?.[client] ?? ""}`)
+      .join("\n");
+    process.stdout.write([
+      `hiCreator Skill ${result.version} ${result.updated ? "updated" : "is current"}.`,
+      targets,
+      "",
+    ].join("\n"));
+  } else {
     const configurations = result.clients
       .map((client) => `- ${client}: ${result.configPaths[client]}`)
       .join("\n");
+    if (result.authMode === "oauth") {
+      const nextSteps = result.clients.map(oauthNextStepLine).join("\n");
+      process.stdout.write([
+        `hiCreator ${result.version} is ready (OAuth 2.1).`,
+        result.verified
+          ? `MCP endpoint: ${result.mcpUrl} (OAuth discovery verified).`
+          : `MCP endpoint: ${result.mcpUrl} (OAuth verification skipped).`,
+        "Configured clients:",
+        configurations,
+        "Next step — complete browser OAuth sign-in:",
+        nextSteps,
+        "",
+      ].join("\n"));
+      return;
+    }
     process.stdout.write([
       `hiCreator ${result.version} is ready.`,
       result.verified
@@ -89,6 +138,12 @@ export async function setup(options = {}) {
   const home = options.home ?? homedir();
   const output = options.output ?? process.stderr;
   const report = options.report ?? ((message) => output.write(`${message}\n`));
+  const environment = options.env ?? process.env;
+  const envApiKey = environment.HICREATOR_API_KEY?.trim() || undefined;
+  const authMode = options.authMode
+    ? parseAuthMode(options.authMode)
+    : (options.apiKey !== undefined || envApiKey !== undefined ? "api-key" : "oauth");
+
   report("[1/5] Detecting supported clients...");
   const clients = options.clients
     ?? await detectClients(options.pathValue);
@@ -99,29 +154,48 @@ export async function setup(options = {}) {
   }
   report(`[ok] Found: ${clients.join(", ")}.`);
 
-  report("[2/5] Reading the API Key...");
   const mcpUrl = validateMcpUrl(options.mcpUrl ?? DEFAULT_MCP_URL);
-  const suppliedApiKey = options.apiKey ?? process.env.HICREATOR_API_KEY;
-  const prompt = suppliedApiKey === undefined
-    ? ({ attempt, maxAttempts }) => readMaskedSecret({
-        input: options.input ?? process.stdin,
-        output,
-        label: attempt === 1
-          ? "hiCreator API Key: "
-          : `hiCreator API Key (${attempt}/${maxAttempts}): `,
-      })
-    : undefined;
-  const { apiKey, connection } = await resolveSetupConnection({
-    initialApiKey: suppliedApiKey,
-    prompt: options.prompt ?? prompt,
-    verify: options.verify ?? ((value) => verifyMcp(mcpUrl, value, {
-      clientVersion: packageVersion,
-    })),
-    report,
-    sleep: options.sleep,
-    skipVerify: options.skipVerify,
-  });
-  if (options.skipVerify) report("[3/5] MCP connection verification skipped.");
+  let apiKey = null;
+  let connection = null;
+
+  if (authMode === "oauth") {
+    report("[2/5] Using OAuth 2.1 browser authentication (no API Key required).");
+    const oauthResult = await resolveOAuthConnection({
+      verify: options.verifyOAuth ?? options.verify ?? (() => verifyMcpOAuth(mcpUrl, {
+        clientVersion: packageVersion,
+      })),
+      report,
+      sleep: options.sleep,
+      skipVerify: options.skipVerify,
+    });
+    connection = oauthResult.connection;
+    if (options.skipVerify) report("[3/5] MCP OAuth verification skipped.");
+  } else {
+    report("[2/5] Reading the API Key...");
+    const suppliedApiKey = options.apiKey ?? envApiKey;
+    const prompt = suppliedApiKey === undefined
+      ? ({ attempt, maxAttempts }) => readMaskedSecret({
+          input: options.input ?? process.stdin,
+          output,
+          label: attempt === 1
+            ? "hiCreator API Key: "
+            : `hiCreator API Key (${attempt}/${maxAttempts}): `,
+        })
+      : undefined;
+    const keyResult = await resolveSetupConnection({
+      initialApiKey: suppliedApiKey,
+      prompt: options.prompt ?? prompt,
+      verify: options.verify ?? ((value) => verifyMcp(mcpUrl, value, {
+        clientVersion: packageVersion,
+      })),
+      report,
+      sleep: options.sleep,
+      skipVerify: options.skipVerify,
+    });
+    apiKey = keyResult.apiKey;
+    connection = keyResult.connection;
+    if (options.skipVerify) report("[3/5] MCP connection verification skipped.");
+  }
 
   report("[4/5] Installing the hiCreator Skill...");
   const skill = await syncSkill({ home, clients });
@@ -137,11 +211,15 @@ export async function setup(options = {}) {
   report(`[ok] Configured: ${clients.join(", ")}.`);
   return {
     ...skill,
+    authMode,
     clients,
     configPaths,
     mcpUrl,
-    toolCount: connection?.tools.length ?? 0,
+    toolCount: authMode === "api-key" ? (connection?.tools.length ?? 0) : null,
     verified: Boolean(connection),
+    ...(authMode === "oauth" && connection?.authorizationServer
+      ? { authorizationServer: connection.authorizationServer }
+      : {}),
   };
 }
 
@@ -168,6 +246,7 @@ export async function status(options = {}) {
   const skill = await inspectSkill({ home, clients });
   const inspected = {};
   let credential = null;
+  let oauthTarget = null;
   for (const client of clients) {
     try {
       const state = await inspectClientConfig({ home, client });
@@ -175,6 +254,7 @@ export async function status(options = {}) {
         path: state.path,
         state: state.state,
         url: state.url,
+        authMode: state.authMode,
         skill: skill.targets[client],
       };
       if (!credential && state.credential) {
@@ -183,11 +263,15 @@ export async function status(options = {}) {
           url: state.url ?? DEFAULT_MCP_URL,
           apiKey: state.credential,
         };
+      } else if (!oauthTarget && state.authMode === "oauth" && state.url) {
+        oauthTarget = { source: client, url: state.url };
       }
     } catch (error) {
       inspected[client] = {
         path: null,
         state: "error",
+        url: null,
+        authMode: null,
         error: error.message,
         skill: skill.targets[client],
       };
@@ -199,7 +283,7 @@ export async function status(options = {}) {
   if (environmentKey) {
     credential = {
       source: "environment",
-      url: credential?.url ?? DEFAULT_MCP_URL,
+      url: credential?.url ?? oauthTarget?.url ?? DEFAULT_MCP_URL,
       apiKey: environmentKey,
     };
   }
@@ -211,9 +295,37 @@ export async function status(options = {}) {
       const verified = await verify(credential.url, credential.apiKey, {
         clientVersion: packageVersion,
       });
-      connection = { verified: true, toolCount: verified.tools.length };
+      connection = {
+        verified: true,
+        authMode: "api-key",
+        toolCount: verified.tools.length,
+      };
     } catch (error) {
-      connection = { verified: false, error: error.message };
+      connection = {
+        verified: false,
+        authMode: "api-key",
+        error: error.message,
+      };
+    }
+  } else if (oauthTarget && !options.skipVerify) {
+    try {
+      const verifyOAuth = options.verifyOAuth ?? verifyMcpOAuth;
+      const verified = await verifyOAuth(oauthTarget.url, {
+        clientVersion: packageVersion,
+      });
+      connection = {
+        verified: true,
+        authMode: "oauth",
+        url: oauthTarget.url,
+        authorizationServer: verified.authorizationServer ?? null,
+      };
+    } catch (error) {
+      connection = {
+        verified: false,
+        authMode: "oauth",
+        url: oauthTarget.url,
+        error: error.message,
+      };
     }
   }
 
@@ -221,6 +333,7 @@ export async function status(options = {}) {
     version: packageVersion,
     manifest: skill.manifest,
     bundledVersion: skill.bundledVersion,
+    authMode: credential ? "api-key" : oauthTarget ? "oauth" : null,
     clients: inspected,
     connection,
     credentialSource: credential?.source ?? null,
@@ -268,7 +381,9 @@ function printStatus(result, json, home) {
   }
   lines.push("Clients:");
   for (const [client, state] of Object.entries(result.clients)) {
+    const authSuffix = state.authMode ? ` (${state.authMode})` : "";
     const mcp = state.state
+      + authSuffix
       + (state.url ? ` · ${state.url}` : "")
       + (state.error ? ` (${state.error})` : "");
     lines.push(
@@ -276,12 +391,18 @@ function printStatus(result, json, home) {
       + ` · ${displayPath(state.skill.path, home)}`,
     );
   }
-  if (!result.credentialSource) {
+  if (!result.credentialSource && result.authMode !== "oauth") {
     lines.push(
-      "MCP check: skipped (no API Key found; set HICREATOR_API_KEY or run setup).",
+      "MCP check: skipped (no hiCreator MCP configuration found; run setup).",
     );
   } else if (!result.connection) {
     lines.push("MCP check: skipped (--skip-verify).");
+  } else if (result.connection.authMode === "oauth") {
+    lines.push(
+      result.connection.verified
+        ? `MCP check: OAuth ready · ${result.connection.url} (sign in via your client's browser prompt).`
+        : `MCP check: OAuth check failed (${result.connection.error}).`,
+    );
   } else if (result.connection.verified) {
     lines.push(
       `MCP check: connected · ${result.connection.toolCount} tools`
@@ -326,6 +447,7 @@ export async function runCli(argv) {
       const result = await setup({
         clients: options.clients ? parseClients(options.clients) : undefined,
         mcpUrl: options.mcpUrl,
+        authMode: options.authMode,
         skipVerify: options.skipVerify,
       });
       printResult(result, options.json);
@@ -356,7 +478,7 @@ export async function runCli(argv) {
     }
     throw new Error(
       "Usage: hicreator-agent <setup|prepare|status|uninstall> "
-      + "[--clients codex,claude,cursor] [--json]",
+      + "[--clients codex,claude,cursor] [--auth oauth|api-key] [--json]",
     );
   } catch (error) {
     process.stderr.write(`hicreator-agent: ${error.message}\n`);

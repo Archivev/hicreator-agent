@@ -160,3 +160,37 @@ export async function resolveSetupConnection({
 
   throw new Error("Could not verify the API Key.");
 }
+
+export async function resolveOAuthConnection({
+  verify,
+  report = () => {},
+  sleep = (milliseconds) => new Promise((resolve) =>
+    setTimeout(resolve, milliseconds)),
+  skipVerify = false,
+  maxConnectionAttempts = DEFAULT_CONNECTION_ATTEMPTS,
+}) {
+  if (skipVerify) return { connection: null };
+
+  for (let connectionAttempt = 1;
+    connectionAttempt <= maxConnectionAttempts;
+    connectionAttempt += 1) {
+    const suffix = connectionAttempt > 1
+      ? ` (attempt ${connectionAttempt}/${maxConnectionAttempts})`
+      : "";
+    report(`[3/5] Verifying the MCP OAuth endpoint${suffix}...`);
+    try {
+      const connection = await verify();
+      const target = connection?.authorizationServer ?? "OAuth 2.1";
+      report(`[ok] OAuth endpoint ready (${target}).`);
+      return { connection };
+    } catch (error) {
+      const canRetry = error?.kind === "transient"
+        && connectionAttempt < maxConnectionAttempts;
+      if (!canRetry) throw error;
+      report(`[retry] ${error.message} Retrying the OAuth discovery check.`);
+      await sleep(500 * connectionAttempt);
+    }
+  }
+
+  throw new Error("Could not verify the MCP OAuth endpoint.");
+}
