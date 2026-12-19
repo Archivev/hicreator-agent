@@ -32,7 +32,9 @@ async function configureCodex(home, apiKey, mcpUrl) {
     CODEX_BLOCK_START,
     `[mcp_servers.${SERVER_NAME}]`,
     `url = ${tomlString(mcpUrl)}`,
-    `http_headers = { Authorization = ${tomlString(`Bearer ${apiKey}`)} }`,
+    ...(apiKey
+      ? [`http_headers = { Authorization = ${tomlString(`Bearer ${apiKey}`)} }`]
+      : []),
     "enabled = true",
     CODEX_BLOCK_END,
   ].join("\n");
@@ -46,13 +48,14 @@ async function configureCodex(home, apiKey, mcpUrl) {
 async function configureClaude(home, apiKey, mcpUrl) {
   const path = join(home, ".claude.json");
   const config = await readJson(path, {});
+  const entry = {
+    type: "http",
+    url: mcpUrl,
+    ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+  };
   config.mcpServers = {
     ...(config.mcpServers ?? {}),
-    [SERVER_NAME]: {
-      type: "http",
-      url: mcpUrl,
-      headers: { Authorization: `Bearer ${apiKey}` },
-    },
+    [SERVER_NAME]: entry,
   };
   await writeJsonAtomic(path, config);
   return path;
@@ -61,12 +64,13 @@ async function configureClaude(home, apiKey, mcpUrl) {
 async function configureCursor(home, apiKey, mcpUrl) {
   const path = join(home, ".cursor", "mcp.json");
   const config = await readJson(path, {});
+  const entry = {
+    url: mcpUrl,
+    ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+  };
   config.mcpServers = {
     ...(config.mcpServers ?? {}),
-    [SERVER_NAME]: {
-      url: mcpUrl,
-      headers: { Authorization: `Bearer ${apiKey}` },
-    },
+    [SERVER_NAME]: entry,
   };
   await writeJsonAtomic(path, config);
   return path;
@@ -78,7 +82,12 @@ const configurators = {
   cursor: configureCursor,
 };
 
-export async function configureClients({ home, clients, apiKey, mcpUrl }) {
+export async function configureClients({
+  home,
+  clients,
+  apiKey = null,
+  mcpUrl,
+}) {
   const paths = {};
   for (const client of clients) {
     paths[client] = await configurators[client](home, apiKey, mcpUrl);
@@ -139,6 +148,13 @@ function isManagedCodexEntry(text, block) {
     && sectionStart < managed.index + managed[0].length;
 }
 
+function authModeFromConfig(url, authorizationHeader, credential) {
+  if (credential) return "api-key";
+  if (authorizationHeader) return "unknown";
+  if (url) return "oauth";
+  return null;
+}
+
 export async function inspectClientConfig({ home, client }) {
   const path = clientConfigPath(home, client);
   if (client === "codex") {
@@ -146,27 +162,35 @@ export async function inspectClientConfig({ home, client }) {
       if (error?.code === "ENOENT") return null;
       throw error;
     });
-    if (text === null) return { path, state: "missing", url: null };
+    if (text === null) {
+      return { path, state: "missing", url: null, authMode: null };
+    }
     const block = codexServerBlock(text);
-    if (!block) return { path, state: "missing", url: null };
+    if (!block) return { path, state: "missing", url: null, authMode: null };
     const entry = parseCodexEntry(block);
+    const credential = bearerToken(entry.authorization);
     return {
       path,
       state: isManagedCodexEntry(text, block) ? "managed" : "unmanaged",
       url: entry.url,
-      credential: bearerToken(entry.authorization),
+      authMode: authModeFromConfig(entry.url, entry.authorization, credential),
+      credential,
     };
   }
   const config = await readJson(path, null);
   const entry = config?.mcpServers?.[SERVER_NAME];
   if (!entry || typeof entry !== "object") {
-    return { path, state: "missing", url: null };
+    return { path, state: "missing", url: null, authMode: null };
   }
+  const url = typeof entry.url === "string" ? entry.url : null;
+  const authorization = entry.headers?.Authorization ?? null;
+  const credential = bearerToken(authorization);
   return {
     path,
     state: "configured",
-    url: typeof entry.url === "string" ? entry.url : null,
-    credential: bearerToken(entry.headers?.Authorization),
+    url,
+    authMode: authModeFromConfig(url, authorization, credential),
+    credential,
   };
 }
 

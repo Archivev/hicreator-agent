@@ -5,6 +5,7 @@ import test from "node:test";
 import { McpConnectionError } from "../src/mcp-check.js";
 import {
   readMaskedSecret,
+  resolveOAuthConnection,
   resolveSetupConnection,
   validateApiKey,
 } from "../src/setup-flow.js";
@@ -132,4 +133,35 @@ test("does not retry protocol failures", async () => {
     },
   }), /Unexpected response/u);
   assert.equal(attempts, 1);
+});
+
+test("resolveOAuthConnection retries transient failures and stops on protocol failures", async () => {
+  let transientAttempts = 0;
+  const waits = [];
+  const ok = await resolveOAuthConnection({
+    verify: async () => {
+      transientAttempts += 1;
+      if (transientAttempts < 3) {
+        throw new McpConnectionError("Temporarily unavailable.", {
+          kind: "transient",
+        });
+      }
+      return { authMode: "oauth", authorizationServer: "https://app.example.com" };
+    },
+    sleep: async (milliseconds) => { waits.push(milliseconds); },
+  });
+  assert.equal(transientAttempts, 3);
+  assert.deepEqual(waits, [500, 1_000]);
+  assert.equal(ok.connection.authorizationServer, "https://app.example.com");
+
+  let protocolAttempts = 0;
+  await assert.rejects(() => resolveOAuthConnection({
+    verify: async () => {
+      protocolAttempts += 1;
+      throw new McpConnectionError("Missing OAuth discovery.", {
+        kind: "protocol",
+      });
+    },
+  }), /Missing OAuth discovery/u);
+  assert.equal(protocolAttempts, 1);
 });

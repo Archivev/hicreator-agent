@@ -7,7 +7,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-import { McpConnectionError, verifyMcp } from "../src/mcp-check.js";
+import {
+  McpConnectionError,
+  verifyMcp,
+  verifyMcpOAuth,
+} from "../src/mcp-check.js";
 
 const tools = [
   "search_creators_ai",
@@ -195,3 +199,122 @@ for (const client of ["codex", "claude", "cursor"]) {
     assert.deepEqual(methods, ["initialize", "tools/list"]);
   });
 }
+
+async function withOAuthMcpServer(t, { openIdFallback = false } = {}) {
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url}`);
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    if (request.url === "/mcp") {
+      response.writeHead(401, {
+        "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+      }).end();
+      return;
+    }
+    if (request.url === "/.well-known/oauth-protected-resource/mcp") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        resource: `${origin}/mcp`,
+        authorization_servers: [origin],
+      }));
+      return;
+    }
+    if (request.url === "/.well-known/oauth-authorization-server" && !openIdFallback) {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        issuer: origin,
+        authorization_endpoint: `${origin}/oauth/authorize`,
+        token_endpoint: `${origin}/oauth/token`,
+        registration_endpoint: `${origin}/oauth/register`,
+      }));
+      return;
+    }
+    if (request.url === "/.well-known/openid-configuration" && openIdFallback) {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        issuer: origin,
+        authorization_endpoint: `${origin}/oauth/authorize`,
+        token_endpoint: `${origin}/oauth/token`,
+      }));
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return { origin, url: `${origin}/mcp`, requests };
+}
+
+test("verifyMcpOAuth validates RFC 9728 and authorization server discovery", async (t) => {
+  const { origin, url, requests } = await withOAuthMcpServer(t);
+  const result = await verifyMcpOAuth(url);
+  assert.equal(result.authMode, "oauth");
+  assert.equal(result.authorizationServer, origin);
+  assert.equal(result.authorizationEndpoint, `${origin}/oauth/authorize`);
+  assert.equal(result.tokenEndpoint, `${origin}/oauth/token`);
+  assert.equal(result.registrationEndpoint, `${origin}/oauth/register`);
+  assert.deepEqual(requests, [
+    "POST /mcp",
+    "GET /.well-known/oauth-protected-resource/mcp",
+    "GET /.well-known/oauth-authorization-server",
+  ]);
+});
+
+test("verifyMcpOAuth falls back to openid-configuration on 404", async (t) => {
+  const { origin, url } = await withOAuthMcpServer(t, { openIdFallback: true });
+  const result = await verifyMcpOAuth(url);
+  assert.equal(result.authorizationServer, origin);
+  assert.equal(result.registrationEndpoint, null);
+});
+
+test("verifyMcpOAuth classifies missing discovery and transient failures", async (t) => {
+  const noMeta = createServer((_request, response) => {
+    response.writeHead(401).end();
+  });
+  await new Promise((resolve) => noMeta.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => noMeta.close(resolve)));
+  await assert.rejects(
+    verifyMcpOAuth(`http://127.0.0.1:${noMeta.address().port}/mcp`),
+    (error) => error instanceof McpConnectionError && error.kind === "protocol",
+  );
+
+  const down = createServer((_request, response) => {
+    response.writeHead(503).end();
+  });
+  await new Promise((resolve) => down.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => down.close(resolve)));
+  await assert.rejects(
+    verifyMcpOAuth(`http://127.0.0.1:${down.address().port}/mcp`),
+    (error) => error instanceof McpConnectionError && error.kind === "transient" && error.status === 503,
+  );
+});
+
+test("native CLI defaults to OAuth setup and status without HICREATOR_API_KEY", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "hicreator-oauth-cli-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { url } = await withOAuthMcpServer(t);
+  const env = { ...process.env, HOME: root, USERPROFILE: root };
+  delete env.HICREATOR_API_KEY;
+
+  const installed = await runFile(
+    process.execPath,
+    ["bin/hicreator-agent.js", "setup", "--clients", "codex", "--mcp-url", url, "--json"],
+    { env },
+  );
+  const setupResult = JSON.parse(installed.stdout);
+  assert.equal(setupResult.authMode, "oauth");
+  assert.equal(setupResult.verified, true);
+  assert.equal(setupResult.toolCount, null);
+  const codexConfig = await readFile(setupResult.configPaths.codex, "utf8");
+  assert.ok(codexConfig.includes(url));
+  assert.doesNotMatch(codexConfig, /Authorization|http_headers/u);
+
+  const inspected = await runFile(
+    process.execPath,
+    ["bin/hicreator-agent.js", "status", "--clients", "codex", "--json"],
+    { env },
+  );
+  const statusResult = JSON.parse(inspected.stdout);
+  assert.equal(statusResult.authMode, "oauth");
+  assert.equal(statusResult.clients.codex.authMode, "oauth");
+  assert.equal(statusResult.connection.verified, true);
+  assert.equal(statusResult.connection.authMode, "oauth");
+});

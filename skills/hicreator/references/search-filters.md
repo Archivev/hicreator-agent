@@ -13,7 +13,8 @@ Use `filters` for hard constraints. Keep `query` semantic: describe the niche, c
 | `languages` | Language codes advertised by the tool, such as `en`, `es`, `pt`, `fr`, `de`, `ko`, `ja`, `ar`, `ru`, `it`, `zh-Hans`, `zh-Hant` | Array max 100; default `[]` | All | Include-only. `excludedLanguages` exists inside the product's discovery service but is not exposed by the public Developer API or MCP. |
 | `minFollowers` / `maxFollowers` | Non-negative integers | `min` must not exceed `max` | All | Followers or subscribers. |
 | `genders` | `female`, `male` | Array max 2; default `[]` | All | Omit for no gender constraint. |
-| `ethnicities` | `white`, `black`, `asian`, `hispanic_latino`, `middle_eastern`, `indigenous`, `pacific_islander`, `multiracial` | Array max 8; default `[]` | All | Omit for no ethnicity constraint. |
+| `ageRanges` | `0_24`, `25_44`, `45_64`, `65_plus`, `unknown` | Array max 5; default `[]` | Instagram, YouTube, TikTok | Coarse age tiers (`unknown` also matches missing age). Twitter/X uses `filters.twitter.ageRanges` instead. |
+| `ethnicities` | `white`, `black`, `asian`, `hispanic_latino`, `middle_eastern`, `indigenous`, `pacific_islander`, `multiracial`, `unknown` | Array max 9; default `[]` | All | Omit for no ethnicity constraint. |
 | `creatorTypes` | `solo_creator`, `couple`, `family`, `group`, `product_only`, `brand_account`, `media_publisher`, `organization`, `content_aggregator`, `virtual_creator` | Array max 10; default `[]` | Instagram, YouTube, TikTok | Rejected for Twitter/X. |
 | `faceVisibilities` | `clear_face`, `partial_face`, `no_face`, `mixed` | Array max 4; default `[]` | Instagram, YouTube, TikTok | Rejected for Twitter/X. |
 | `minPlayCount` / `maxPlayCount` | Non-negative integers | `min` must not exceed `max` | Instagram, YouTube, TikTok | Twitter/X uses `twitter.minViewCount` / `maxViewCount` instead. |
@@ -61,6 +62,7 @@ For a bare identity, similar search is the correct operation. Do not pass the ha
 | `languages` | Yes | Yes | Yes | Yes |
 | `minFollowers` / `maxFollowers` | Yes | Yes | Yes | Yes |
 | `genders`, `ethnicities` | Yes | Yes | Yes | Yes |
+| `ageRanges` | Yes | Yes | Yes | No |
 | `creatorTypes` | Yes | Yes | Yes | No |
 | `faceVisibilities` | Yes | Yes | Yes | No |
 | `minPlayCount` / `maxPlayCount` | Yes | Yes | Yes | No |
@@ -75,9 +77,9 @@ For a bare identity, similar search is the correct operation. Do not pass the ha
 - `query` is 1–4,000 characters after trimming. `target_account` is 1–2,048 characters after trimming.
 - `regions` and `excludedRegions` accept at most 250 codes each. A country cannot appear in both.
 - `languages` accepts at most 100 codes. The public API and MCP do not accept `excludedLanguages`.
-- `genders` accepts at most 2 values; `ethnicities` at most 8; `creatorTypes` at most 10; `faceVisibilities` at most 4.
+- `genders` accepts at most 2 values; `ageRanges` at most 5; `ethnicities` at most 9; `creatorTypes` at most 10; `faceVisibilities` at most 4.
 - Minimum values must not exceed maximum values. Invalid include/exclude overlaps and invalid ranges are rejected before billing.
-- Twitter/X rejects `minPlayCount`, `maxPlayCount`, `playCountMetric`, `creatorTypes`, and `faceVisibilities`. Video platforms reject `filters.twitter`.
+- Twitter/X rejects `ageRanges`, `minPlayCount`, `maxPlayCount`, `playCountMetric`, `creatorTypes`, and `faceVisibilities`. Video platforms reject `filters.twitter`.
 - `limit` is reserved at the selected filter price; unused slots are refunded. Never silently increase `limit` or issue another paid search to fill a quota.
 - Search and similar results may be fewer than the requested limit. Describe the actual result rather than running additional paid searches.
 - Verify hard constraints against returned data and state which constraints remain unverified. Missing fields are unknown, not zero or false.

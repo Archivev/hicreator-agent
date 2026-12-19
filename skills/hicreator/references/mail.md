@@ -1,8 +1,8 @@
 # Platform mailbox reference
 
-The `mail_` tools operate on HiCreator platform mailboxes only. They are advertised conditionally: the API key's user must belong to a Workspace with at least one platform mailbox. With `MAIL_MCP_TOOL_PROFILE=full` (the default), all 22 tools below can appear; `core` exposes the 10 read/draft tools marked **core** and omits the rest. The creator tools remain available either way.
+The `mail_` tools operate on HiCreator platform mailboxes only. They are advertised conditionally: the authenticated user must belong to an accessible Workspace with at least one platform mailbox. With `MAIL_MCP_TOOL_PROFILE=full` (the default), all 22 tools below can appear; `core` exposes the 10 read/draft tools marked **core** and omits the rest. The creator tools remain available either way.
 
-Every tool except `mail_list_mailboxes` requires the opaque `mailbox_id` returned by that call. The server resolves the acting user and Workspace from the API key; never send `userId`, `workspaceId`, or an account address in place of `mailbox_id`. Personal Gmail, Outlook, and SMTP accounts are not exposed here even if the user has connected them.
+Every tool except `mail_list_mailboxes` requires the opaque `mailbox_id` returned by that call. On OAuth multi-workspace sessions, `mail_` tools also accept an optional `workspace_id` returned by `list_workspaces` to target another authorized Workspace; omitted defaults to the active Workspace. On API-key sessions, requests remain bound to that key's Workspace. Never send `userId` or put a Workspace ID or email address in place of `mailbox_id`. Personal Gmail, Outlook, and SMTP accounts are not exposed here even if the user has connected them.
 
 Mailbox tools do not consume Developer API credits. Sending uses the selected mailbox's daily allowance and the Workspace's free/credit rules. Read `mail_get_mailbox` instead of assuming quota.
 

@@ -76,3 +76,33 @@ test("does not overwrite an unmanaged Codex server with the same name", async ()
     mcpUrl: "https://mcp.example.com/mcp",
   }), /unmanaged hicreator MCP/u);
 });
+
+test("switches managed client configs cleanly from API key to OAuth", async () => {
+  const home = await mkdtemp(join(tmpdir(), "hicreator-agent-oauth-switch-"));
+  await configureClients({
+    home,
+    clients: ["codex", "claude", "cursor"],
+    apiKey: "hc_legacy_key_long_enough",
+    mcpUrl: "https://mcp.example.com/mcp",
+  });
+  await configureClients({
+    home,
+    clients: ["codex", "claude", "cursor"],
+    apiKey: null,
+    mcpUrl: "https://mcp.example.com/mcp",
+  });
+
+  const codex = await readFile(join(home, ".codex", "config.toml"), "utf8");
+  assert.match(codex, /url = "https:\/\/mcp\.example\.com\/mcp"/u);
+  assert.doesNotMatch(codex, /hc_legacy_key|Authorization|http_headers/u);
+
+  const claude = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+  assert.equal(claude.mcpServers.hicreator.headers, undefined);
+  assert.equal(claude.mcpServers.hicreator.type, "http");
+
+  const cursor = JSON.parse(
+    await readFile(join(home, ".cursor", "mcp.json"), "utf8"),
+  );
+  assert.equal(cursor.mcpServers.hicreator.headers, undefined);
+  assert.equal(cursor.mcpServers.hicreator.url, "https://mcp.example.com/mcp");
+});
