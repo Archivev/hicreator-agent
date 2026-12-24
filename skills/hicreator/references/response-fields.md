@@ -131,6 +131,8 @@ If the lookup fails or is incomplete, the API returns an error (for example `DEV
 
 ## Report envelope
 
+`create_audience_analysis`, `create_fake_follower_check`, and `get_creator_report` return top-level `requestId`, `web_url` (direct HiCreator Web page for the report), and `data`.
+
 `get_creator_report` returns `data` with:
 
 | Field | Type | Meaning |

@@ -12,14 +12,14 @@ Mailbox tools do not consume Developer API credits. Sending uses the selected ma
 |---|---|---|---|
 | `mail_list_mailboxes` | core | List usable platform mailboxes | No inputs. Returns `{ accounts }` with `id`, `email`, `provider`, `status`, `can_send`, `capabilities`. Use `id` as `mailbox_id`. |
 | `mail_get_mailbox` | core | Quota and shared signature | `mailbox_id`. Returns `{ quota, signature }`. Quota can include `free_limit`, `free_used`, `free_remaining`, `reset_at`, `unit_price_units`, `paid_workspace`, `personal_*`, `account_daily_limit`, `account_sent`, `account_remaining`, `task_recipient_limit`. |
-| `mail_list_threads` | core | List/search conversations | `mailbox_id` plus optional `scope`, `page`, `pageSize` (max 100), `cursor`, `keyword`, `subjectKeyword`, `contentKeyword`, `emailKeyword`, `creatorKeyword`, `direction`, `hasUnread`, `hasReply`, `tagIds`, `tagMatch`, `dateRange: { since, before }` (epoch ms). |
-| `mail_read_thread` | core | Read one conversation | `mailbox_id`, `threadId`. Returns `{ thread, messages, total_count, tags? }`. Reading does not mark it read. |
+| `mail_list_threads` | core | List/search conversations | `mailbox_id` plus optional `scope`, `page`, `pageSize` (max 100), `cursor`, `keyword`, `subjectKeyword`, `contentKeyword`, `emailKeyword`, `creatorKeyword`, `direction`, `hasUnread`, `hasReply`, `tagIds`, `tagMatch`, `dateRange: { since, before }` (epoch ms). Each thread item includes `web_url`. |
+| `mail_read_thread` | core | Read one conversation | `mailbox_id`, `threadId`. Returns `{ thread, messages, total_count, tags?, web_url }`. Reading does not mark it read. |
 | `mail_list_drafts` | core | List active drafts | `mailbox_id`. Returns `{ drafts }`; each has editor metadata and `editor_path`. |
 | `mail_get_draft` | core | Read one draft | `mailbox_id`, `draftId`. Returns recipients, body, attachments, reply target, and `editor_path`. |
 | `mail_save_draft` | core | Create or replace a draft | `mailbox_id`, `to`, `subject`, `html`; optional `id`, `cc`, `bcc`, `attachmentIds`, `signatureHtml`, `autoFollowup`, `recipientScheduleLocal`, `replyThreadId`, `replyToMessageId`. |
 | `mail_attachment` | core | Upload or download an attachment | `action: "upload"` with `filename`, optional `mimeType`, `contentBase64`; or `action: "download"` with `threadId`, `messageId`, `index`. Download returns filename, MIME type, size, base64 bytes. |
-| `mail_list_tasks` | core | List send tasks | `mailbox_id`; optional `scope: "all" \| "scheduled"`, `page`, `pageSize`. |
-| `mail_get_task` | core | Read one task | `mailbox_id`, `taskId`. Returns task, per-recipient items, stats, and follow-up history. |
+| `mail_list_tasks` | core | List send tasks | `mailbox_id`; optional `scope: "all" \| "scheduled"`, `page`, `pageSize`. Each task item includes `web_url`. |
+| `mail_get_task` | core | Read one task | `mailbox_id`, `taskId`. Returns task, per-recipient items, stats, follow-up history, and `web_url`. |
 | `mail_update_signature` | full | Change shared signature | `mailbox_id`, `html`, `enabled`. Affects Web composition; confirm first. |
 | `mail_update_thread` | full | Rename, read state, star | `action: "rename"` (`threadId`, `title`), `mark_read`/`mark_unread` (`threadIds`, up to 20), or `star`/`unstar` (`threadId`). |
 | `mail_delete_email` | full | Permanently delete one email | `mailbox_id`, `threadId`, `emailId`. Other messages remain. Confirm explicitly. |
@@ -76,7 +76,7 @@ Reading is not a read receipt. Use `mail_update_thread` with `mark_read` or `mar
 
 ## Tasks and follow-ups
 
-`mail_list_tasks` lists recent tasks in reverse creation order; `scope: "scheduled"` selects tasks with pending scheduled items. `mail_get_task` returns `{ task, items, stats, followups }`. Per-recipient item statuses include sent, failed, skipped, and uncertain. `uncertain` is not a failure and is not a success: do not resend.
+`mail_list_tasks` lists recent tasks in reverse creation order (each task includes `web_url`); `scope: "scheduled"` selects tasks with pending scheduled items. `mail_get_task` returns `{ task, items, stats, followups, web_url }` (and `mail_send_task` also attaches `web_url` for the created task). Per-recipient item statuses include sent, failed, skipped, and uncertain. `uncertain` is not a failure and is not a success: do not resend.
 
 Items can include `delivery` with `tracked`, `delivered`, `opened`, `clicked`, `bounced`, and `replied`. `tracked: true` with `delivered: false` only means no delivery/open event has been recorded yet; internal mailbox deliveries may never register tracking. An item `subject` of `null` means the task-level subject was used.
 
