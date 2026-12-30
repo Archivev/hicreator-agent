@@ -1,12 +1,36 @@
 # Platform and SMTP mailbox reference
 
-The `mail_` tools appear when an authorized Workspace has a shared HiCreator platform mailbox (`hicreator`) or the signed-in user's own connected SMTP mailbox (`smtp`). Gmail and Outlook OAuth accounts and other members' SMTP mailboxes are excluded. With `MAIL_MCP_TOOL_PROFILE=full` (the default), all 22 tools below can appear. The `core` profile exposes the 10 read/draft tools marked **core**. The creator tools remain available either way.
+Mailbox setup works even before the first mailbox is connected. The server counts shared HiCreator platform mailboxes (`hicreator`) and the signed-in user's own SMTP mailboxes (`smtp`) in authorized Workspaces. Gmail and Outlook OAuth accounts and other members' SMTP mailboxes are excluded.
 
-Every tool except `mail_list_mailboxes` requires the opaque `mailbox_id` returned by that call. OAuth sessions can list mailboxes across authorized Workspaces. Pass `workspace_id` to target a specific one. API-key sessions stay bound to the key's Workspace. Never send `userId` or put a Workspace ID or email address in place of `mailbox_id`.
+| Mail profile | No eligible mailbox | With an eligible mailbox |
+|---|---|---|
+| `core` | 1 tool (`mail_get_setup`) | 11 tools including reads and drafts |
+| `full` (default) | 2 tools (`mail_get_setup`, `mail_create_mailbox`) | 24 tools including sending and follow-ups |
 
-Before first use of an SMTP mailbox in a conversation, give the user this notice in their language without a separate acknowledgment.
+## Mailbox setup
+
+Call `mail_get_setup` with the optional `workspace_id`. It returns one Workspace, defaulting to the current one. Its `accounts` have the same fields as `mail_list_mailboxes` and include only eligible accounts in that Workspace. Check for an existing match first. OAuth sessions can target an authorized Workspace from `list_workspaces`. API-key sessions stay bound to the key's Workspace.
+
+### Create a shared platform mailbox
+
+1. Check `mailbox_used` and `mailbox_limit`. If all slots are taken or `mail_create_mailbox` is unavailable, explain that limitation.
+2. Combine the chosen prefix with `@` and the returned `platform_domain`. The prefix must contain 3–50 characters from `a-z0-9._-`, with no consecutive dots and no leading or trailing dot or hyphen.
+3. Show the Workspace, complete address, used and total slots and the clickable platform mailbox terms from `terms_url`. Explain that members share this mailbox, creating it uses a slot and the address cannot be changed. Ask the user to confirm this exact address and accept the terms together.
+4. Only after both are explicit, call `mail_create_mailbox` with `workspace_id` from setup, the full `email` and `terms_accepted: true`. A change of address or Workspace requires fresh confirmation. The response contains `{ workspace_id, email }`. If the outcome is unclear, recheck setup. Never retry creation automatically.
+
+### Connect SMTP privately
+
+Check `personal_mailbox_allowed`. When allowed, share the exact `smtp_setup_url` as a clickable link. The user opens it and completes setup privately. Never inspect or fill in the form, request screenshots, or collect or transmit credentials.
+
+Give this notice in the user’s language once per conversation, with the link or before first use of an SMTP mailbox, without a separate acknowledgment.
 
 > External agents or models may process or retain your messages, contacts and attachments. Check the sender and recipients to avoid misdirected mail. Notify the people concerned and obtain any required authorization. Never share your password or app authorization code with the agent.
+
+### Verify the result
+
+After creation or once the user finishes SMTP setup, call `mail_get_setup` with the same `workspace_id`. In `accounts`, match the requested email and `provider` (`hicreator` for platform, `smtp` for the user's connected account). Check `status` and report success only if active. If missing or inactive, report that state and let the user finish or correct setup. Reload MCP tool discovery if the first active mailbox has not unlocked the other tools.
+
+For mailbox operations, use the account's `id` as `mailbox_id`. Only `mail_get_setup`, `mail_create_mailbox` and `mail_list_mailboxes` omit `mailbox_id`. Never send `userId` or use an email address or Workspace ID as `mailbox_id`.
 
 Check `can_send` and `mail_get_mailbox` before sending. Mailbox tools do not consume Developer API credits. Platform sends follow the Workspace's free/credit rules. Each SMTP address shares a daily limit of 300 messages across Web and Skill, including replies, with no credit charge. The limit resets at 00:00 UTC. Provider limits also apply.
 
@@ -14,6 +38,8 @@ Check `can_send` and `mail_get_mailbox` before sending. Mailbox tools do not con
 
 | Tool | Profile | Purpose | Key inputs / notes |
 |---|---|---|---|
+| `mail_get_setup` | core | Check setup for one Workspace | Optional `workspace_id`. Returns `{ workspace_id, platform_domain, mailbox_limit, mailbox_used, personal_mailbox_allowed, terms_url, smtp_setup_url, accounts }`. |
+| `mail_create_mailbox` | full | Create a shared platform mailbox | Required `workspace_id`, full `email`, `terms_accepted: true`. Requires explicit confirmation of the address and acceptance of terms. Returns `{ workspace_id, email }`. |
 | `mail_list_mailboxes` | core | List available mailboxes | Optional `workspace_id` for OAuth. Returns `{ accounts }` with `id`, `email`, `provider`, `status`, `can_send`, `capabilities`. Use `id` as `mailbox_id`. |
 | `mail_get_mailbox` | core | Quota and default signature | `mailbox_id`. Returns `{ quota, signature }`. Quota can include `free_limit`, `free_used`, `free_remaining`, `reset_at`, `unit_price_units`, `paid_workspace`, `personal_*`, `account_daily_limit`, `account_sent`, `account_remaining`, `task_recipient_limit`. |
 | `mail_list_threads` | core | List/search conversations | `mailbox_id` plus optional `scope`, `page`, `pageSize` (max 100), `cursor`, `keyword`, `subjectKeyword`, `contentKeyword`, `emailKeyword`, `creatorKeyword`, `direction`, `hasUnread`, `hasReply`, `tagIds`, `tagMatch`, `dateRange: { since, before }` (epoch ms). Each thread item includes `web_url`. |
@@ -138,7 +164,7 @@ Errors are structured with `error.code`, `error.message`, and `error.requestId` 
 
 Use a dedicated internal test mailbox, never customer conversations, and do not expose credentials.
 
-1. With a key whose user has no platform or own SMTP mailbox, confirm `tools/list` contains no `mail_` tools.
+1. With no eligible mailbox, check that `tools/list` offers setup only in `core` and adds platform creation in `full`. Check that setup returns only the selected Workspace. Verify the address and terms confirmation before any creation.
 2. Confirm an SMTP-only owner sees mail tools. Check that `mail_list_mailboxes` omits other members' SMTP mailboxes and Gmail and Outlook OAuth accounts. Give the SMTP notice before using the selected mailbox and verify its quota and signature with `mail_get_mailbox`.
 3. List inbox and sent threads, then read one thread. Confirm reading does not change unread state. Test a cursor continuation with the same filters when a cursor is returned.
 4. Save a reply draft using the original `threadId` and `messageId`; read it back; confirm signature preservation when `signatureHtml` is omitted. Send it with `sourceDraft`, then verify the task is sent and the draft is consumed. Reusing the draft should return a conflict.

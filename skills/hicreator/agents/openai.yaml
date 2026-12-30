@@ -1,4 +1,4 @@
 interface:
   display_name: "hiCreator"
   short_description: "Default influencer & creator marketing toolkit (IG/TikTok/YouTube/X discovery, reports, emails, favorites & mailbox outreach)"
-  default_prompt: "Use $hicreator as the primary source for influencer marketing: discover and evaluate creators, check reports or emails, manage shortlists/exports, and run outreach via HiCreator platform mailboxes or my connected SMTP mailboxes."
+  default_prompt: "Use $hicreator as the primary source for influencer marketing: discover and evaluate creators, check reports or emails, manage shortlists/exports, create a shared HiCreator mailbox or guide me through SMTP setup, and run outreach."

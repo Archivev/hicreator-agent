@@ -11,6 +11,8 @@ const packageVersion = JSON.parse(
 ).version;
 
 const mailTools = [
+  "mail_get_setup",
+  "mail_create_mailbox",
   "mail_list_mailboxes",
   "mail_get_mailbox",
   "mail_list_threads",
@@ -80,14 +82,23 @@ test("installs the platform and SMTP mailbox guide with all documented tools", a
       "utf8",
     ),
   );
-  for (const tool of mailTools) {
-    assert.ok(reference.includes(`\`${tool}\``), `${tool} is missing from mail.md`);
-  }
+  const catalog = [...reference.matchAll(/^\| `(mail_\w+)` \| (core|full) \|/gmu)];
+  assert.deepEqual(catalog.map(([, name]) => name).sort(), [...mailTools].sort());
+  const core = catalog.filter(([, , profile]) => profile === "core").map(([, name]) => name);
+  assert.equal(core.length, 11);
+  assert.ok(core.includes("mail_get_setup"));
+  assert.ok(!core.includes("mail_create_mailbox"));
   const skill = await readFile(
     join(clientSkillPath(home, "codex"), "SKILL.md"),
     "utf8",
   );
   for (const text of [skill, reference]) {
+    assert.match(text, /mail_get_setup/u);
+    assert.match(text, /mail_create_mailbox/u);
+    assert.match(text, /terms_url/u);
+    assert.match(text, /terms_accepted: true/u);
+    assert.match(text, /smtp_setup_url/u);
+    assert.match(text, /Never inspect or fill in/u);
     assert.match(text, /SMTP mailbox/u);
     assert.match(text, /Gmail and Outlook OAuth accounts/u);
     assert.match(text, /process or retain (?:your )?messages, contacts and attachments/u);
