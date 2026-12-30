@@ -1,17 +1,21 @@
-# Platform mailbox reference
+# Platform and SMTP mailbox reference
 
-The `mail_` tools operate on HiCreator platform mailboxes only. They are advertised conditionally: the authenticated user must belong to an accessible Workspace with at least one platform mailbox. With `MAIL_MCP_TOOL_PROFILE=full` (the default), all 22 tools below can appear; `core` exposes the 10 read/draft tools marked **core** and omits the rest. The creator tools remain available either way.
+The `mail_` tools appear when an authorized Workspace has a shared HiCreator platform mailbox (`hicreator`) or the signed-in user's own connected SMTP mailbox (`smtp`). Gmail and Outlook OAuth accounts and other members' SMTP mailboxes are excluded. With `MAIL_MCP_TOOL_PROFILE=full` (the default), all 22 tools below can appear. The `core` profile exposes the 10 read/draft tools marked **core**. The creator tools remain available either way.
 
-Every tool except `mail_list_mailboxes` requires the opaque `mailbox_id` returned by that call. On OAuth multi-workspace sessions, `mail_` tools also accept an optional `workspace_id` returned by `list_workspaces` to target another authorized Workspace; omitted defaults to the active Workspace. On API-key sessions, requests remain bound to that key's Workspace. Never send `userId` or put a Workspace ID or email address in place of `mailbox_id`. Personal Gmail, Outlook, and SMTP accounts are not exposed here even if the user has connected them.
+Every tool except `mail_list_mailboxes` requires the opaque `mailbox_id` returned by that call. OAuth sessions can list mailboxes across authorized Workspaces. Pass `workspace_id` to target a specific one. API-key sessions stay bound to the key's Workspace. Never send `userId` or put a Workspace ID or email address in place of `mailbox_id`.
 
-Mailbox tools do not consume Developer API credits. Sending uses the selected mailbox's daily allowance and the Workspace's free/credit rules. Read `mail_get_mailbox` instead of assuming quota.
+Before first use of an SMTP mailbox in a conversation, give the user this notice in their language without a separate acknowledgment.
+
+> External agents or models may process or retain your messages, contacts and attachments. Check the sender and recipients to avoid misdirected mail. Notify the people concerned and obtain any required authorization. Never share your password or app authorization code with the agent.
+
+Check `can_send` and `mail_get_mailbox` before sending. Mailbox tools do not consume Developer API credits. Platform sends follow the Workspace's free/credit rules. Each SMTP address shares a daily limit of 300 messages across Web and Skill, including replies, with no credit charge. The limit resets at 00:00 UTC. Provider limits also apply.
 
 ## Tool catalog
 
 | Tool | Profile | Purpose | Key inputs / notes |
 |---|---|---|---|
-| `mail_list_mailboxes` | core | List usable platform mailboxes | No inputs. Returns `{ accounts }` with `id`, `email`, `provider`, `status`, `can_send`, `capabilities`. Use `id` as `mailbox_id`. |
-| `mail_get_mailbox` | core | Quota and shared signature | `mailbox_id`. Returns `{ quota, signature }`. Quota can include `free_limit`, `free_used`, `free_remaining`, `reset_at`, `unit_price_units`, `paid_workspace`, `personal_*`, `account_daily_limit`, `account_sent`, `account_remaining`, `task_recipient_limit`. |
+| `mail_list_mailboxes` | core | List available mailboxes | Optional `workspace_id` for OAuth. Returns `{ accounts }` with `id`, `email`, `provider`, `status`, `can_send`, `capabilities`. Use `id` as `mailbox_id`. |
+| `mail_get_mailbox` | core | Quota and default signature | `mailbox_id`. Returns `{ quota, signature }`. Quota can include `free_limit`, `free_used`, `free_remaining`, `reset_at`, `unit_price_units`, `paid_workspace`, `personal_*`, `account_daily_limit`, `account_sent`, `account_remaining`, `task_recipient_limit`. |
 | `mail_list_threads` | core | List/search conversations | `mailbox_id` plus optional `scope`, `page`, `pageSize` (max 100), `cursor`, `keyword`, `subjectKeyword`, `contentKeyword`, `emailKeyword`, `creatorKeyword`, `direction`, `hasUnread`, `hasReply`, `tagIds`, `tagMatch`, `dateRange: { since, before }` (epoch ms). Each thread item includes `web_url`. |
 | `mail_read_thread` | core | Read one conversation | `mailbox_id`, `threadId`. Returns `{ thread, messages, total_count, tags?, web_url }`. Reading does not mark it read. |
 | `mail_list_drafts` | core | List active drafts | `mailbox_id`. Returns `{ drafts }`; each has editor metadata and `editor_path`. |
@@ -20,9 +24,9 @@ Mailbox tools do not consume Developer API credits. Sending uses the selected ma
 | `mail_attachment` | core | Upload or download an attachment | `action: "upload"` with `filename`, optional `mimeType`, `contentBase64`; or `action: "download"` with `threadId`, `messageId`, `index`. Download returns filename, MIME type, size, base64 bytes. |
 | `mail_list_tasks` | core | List send tasks | `mailbox_id`; optional `scope: "all" \| "scheduled"`, `page`, `pageSize`. Each task item includes `web_url`. |
 | `mail_get_task` | core | Read one task | `mailbox_id`, `taskId`. Returns task, per-recipient items, stats, follow-up history, and `web_url`. |
-| `mail_update_signature` | full | Change shared signature | `mailbox_id`, `html`, `enabled`. Affects Web composition; confirm first. |
+| `mail_update_signature` | full | Change default signature | `mailbox_id`, `html`, `enabled`. Affects Web composition; confirm first. |
 | `mail_update_thread` | full | Rename, read state, star | `action: "rename"` (`threadId`, `title`), `mark_read`/`mark_unread` (`threadIds`, up to 20), or `star`/`unstar` (`threadId`). |
-| `mail_delete_email` | full | Permanently delete one email | `mailbox_id`, `threadId`, `emailId`. Other messages remain. Confirm explicitly. |
+| `mail_delete_email` | full | Permanently delete one email (platform only) | `mailbox_id`, `threadId`, `emailId`. Other messages remain. Confirm explicitly. |
 | `mail_trash_thread` | full | Trash or restore conversations | `action: "trash" \| "restore"`, `threadIds` (up to 20). Local Workspace trash; reversible. |
 | `mail_update_thread_tags` | full | Add or remove thread tags | `threadIds` (up to 20), `tagIds` (up to 20), `action: "add" \| "remove"`. |
 | `mail_tags` | full | List, create, or delete tags | `action: "list"`; `create` (`name`, optional `color`); `delete` (`tagId`). Deleting removes associations. |
@@ -35,13 +39,15 @@ Mailbox tools do not consume Developer API credits. Sending uses the selected ma
 
 ## Reading
 
+Check the selected mailbox's `capabilities` first. SMTP uses IMAP for `inbox` and `sent` and supports marking threads read or unread. Use `creatorKeyword` for linked creators when `creatorSearch` is true. SMTP lacks general keyword search, stars, tags, thread renaming, reply filters and permanent email deletion. Do not scan the entire mailbox or switch accounts to work around these limits.
+
 `mail_list_threads` returns the mailbox page shape: `threads`, `total`, `page`, `page_size`, and, when applicable, `has_more`, `next_cursor`, `exact_total`, or `truncated`. For a continuation, pass `next_cursor` unchanged with the same mailbox, page size, and filters. Never reuse a cursor with different filters. `scope` values are `inbox`, `sent`, `unlinked_inbound`, `unlinked`, `starred`, `archive`, `spam`, and `trash`.
 
 A thread summary can include `id`, `subject`, `custom_title`, `thread_title`, `last_message_at` (epoch ms), `last_content`, `unread_count`, `email_count`, `tags`, `is_starred`, `has_draft`, `last_direction`, and `has_reply`. Missing fields are unknown, not false or zero. `last_direction` can be `null` when a conversation contains both inbound and outbound messages; that is not an error.
 
 Thread and message IDs belong to one mailbox. The same conversation has different IDs in the sender's and the receiver's mailboxes; an ID from another mailbox returns `MAIL_THREAD_NOT_FOUND`.
 
-`keyword`, `subjectKeyword`, `contentKeyword`, and `emailKeyword` match tokenized text. Punctuation-heavy terms such as `0.6.0` may fail to match even when present in the subject or body; use a plain word token and filter the returned page client-side.
+When `capabilities.search` is true, `keyword`, `subjectKeyword`, `contentKeyword`, and `emailKeyword` match tokenized text. Punctuation-heavy terms such as `0.6.0` may fail to match even when present in the subject or body. Use a plain word token and filter the returned page client-side.
 
 `mail_read_thread` returns `{ thread, messages, total_count, tags? }`. Each message can include `id`, `thread_id`, `direction` (`in`/`out`), `from_email`, `from_email_name`, `to_email`, `cc`, `bcc`, `subject`, `text_content`, `html_content`, `attachments`, `is_read`, and `create_at`. Preserve these values; do not reconstruct recipients from the summary when the message has them.
 
@@ -59,7 +65,7 @@ Reading is not a read receipt. Use `mail_update_thread` with `mark_read` or `mar
 
 ## Sending
 
-`mail_send_task` builds a task; the Worker performs the actual send. Show the final recipients, subject, body/preview, attachment names, and schedule to the user and obtain explicit confirmation before calling it.
+`mail_send_task` builds a task for the Worker to send. Show the sender, final recipients, subject, body/preview, attachment names, and schedule to the user and obtain explicit confirmation before calling it.
 
 - `kind: "single"` sends one message. For multiple To addresses on that one message, put them in the recipient item's `to` array.
 - `kind: "bulk"` sends separate messages, one recipient per item, and requires `intervalMinutes`. Do not put `to` arrays in bulk items.
@@ -76,6 +82,8 @@ Reading is not a read receipt. Use `mail_update_thread` with `mark_read` or `mar
 
 ## Tasks and follow-ups
 
+Include the recipients, message, timing and conditions of manual or automatic follow-ups in the send confirmation.
+
 `mail_list_tasks` lists recent tasks in reverse creation order (each task includes `web_url`); `scope: "scheduled"` selects tasks with pending scheduled items. `mail_get_task` returns `{ task, items, stats, followups, web_url }` (and `mail_send_task` also attaches `web_url` for the created task). Per-recipient item statuses include sent, failed, skipped, and uncertain. `uncertain` is not a failure and is not a success: do not resend.
 
 Items can include `delivery` with `tracked`, `delivered`, `opened`, `clicked`, `bounced`, and `replied`. `tracked: true` with `delivered: false` only means no delivery/open event has been recorded yet; internal mailbox deliveries may never register tracking. An item `subject` of `null` means the task-level subject was used.
@@ -91,13 +99,13 @@ Automatic follow-up (`mail_manage_followups`):
 
 ## Organization and attachments
 
-`mail_update_thread` marks up to 20 conversations read or unread, stars/unstars one conversation, or renames one conversation; an empty title clears the custom name. `mail_trash_thread` trashes or restores up to 20 conversations in the local Workspace trash. It is not the provider's permanent delete.
+`mail_update_thread` marks up to 20 conversations read or unread. Platform mailboxes also support starring and renaming a conversation. An empty title clears the custom name. `mail_trash_thread` trashes or restores up to 20 conversations in the local Workspace trash. It is not the provider's permanent delete.
 
-`mail_delete_email` permanently deletes one email from a conversation using the exact `threadId` and `emailId`; the rest of the conversation remains. Require explicit confirmation and a specific target. Do not infer an email ID from a thread ID.
+On platform mailboxes, `mail_delete_email` permanently deletes one email from a conversation using the exact `threadId` and `emailId`; the rest of the conversation remains. Require explicit confirmation and a specific target. Do not infer an email ID from a thread ID.
 
-`mail_tags` lists, creates, or deletes tags. `mail_update_thread_tags` adds or removes tags on threads; both arrays are capped at 20. Deleting a tag removes its conversation associations. Tags are scoped to one mailbox: list, create, delete, and apply them with the same `mailbox_id`, and use only tag IDs returned for that mailbox. A tag ID from another mailbox is rejected with `MAIL_TAG_NOT_FOUND`.
+When `capabilities.tags` is true, `mail_tags` lists, creates, or deletes tags. `mail_update_thread_tags` adds or removes tags on threads; both arrays are capped at 20. Deleting a tag removes its conversation associations. Tags are scoped to one mailbox: list, create, delete, and apply them with the same `mailbox_id`, and use only tag IDs returned for that mailbox. A tag ID from another mailbox is rejected with `MAIL_TAG_NOT_FOUND`.
 
-`mail_update_signature` changes the mailbox's shared default signature used by Web composition. Confirm the exact HTML and enabled state before calling it.
+`mail_update_signature` changes the mailbox's default signature used by Web composition. Confirm the exact HTML and enabled state before calling it.
 
 `mail_attachment` uploads bytes as base64 and returns an attachment ID for drafts or sends. Download requires the original `threadId`, `messageId`, and zero-based attachment `index`; never pass an arbitrary URL. A download result's `mime_type` can be `null` when unknown; rely on the filename and byte content. Server limits on attachment count, size, and type still apply.
 
@@ -111,7 +119,7 @@ Errors are structured with `error.code`, `error.message`, and `error.requestId` 
 
 | Code | Meaning |
 |---|---|
-| `MAIL_ACCOUNT_NOT_FOUND` | The mailbox ID is absent, inaccessible, or not a platform mailbox. |
+| `MAIL_ACCOUNT_NOT_FOUND` | The mailbox ID is absent, inaccessible, or unsupported. |
 | `MAIL_NO_MAILBOX` | The user/mailbox is no longer bound or usable; the operation cannot proceed. |
 | `MAIL_THREAD_NOT_FOUND` | The conversation is not in this mailbox or is no longer available. |
 | `MAIL_MESSAGE_NOT_FOUND` | The email/message ID is not in the conversation. |
@@ -120,6 +128,7 @@ Errors are structured with `error.code`, `error.message`, and `error.requestId` 
 | `MAIL_TAG_NOT_FOUND` | A tag ID does not exist in the selected mailbox. |
 | `MAIL_SEND_NOT_AUTHORIZED` | The mailbox cannot send; reconnect/authorize it. |
 | `MAIL_SEND_UNCERTAIN` | The outcome is unknown; check the task/sent mailbox before any further action. |
+| `MAIL_PERSONAL_DAILY_LIMIT` | The SMTP address has reached its daily limit. Check `personal_remaining` and `reset_at` before scheduling more. |
 | `MAIL_SEND_RATE_LIMITED` | The provider or mailbox is rate-limiting sends; wait. |
 | `MAIL_RATE_LIMITED` | The MCP mailbox limiter rejected the request; wait. |
 | `MAIL_BAD_REQUEST` | The mail service rejected the input, such as follow-up content that fails its validation. |
@@ -129,12 +138,12 @@ Errors are structured with `error.code`, `error.message`, and `error.requestId` 
 
 Use a dedicated internal test mailbox, never customer conversations, and do not expose credentials.
 
-1. With a key whose user has no platform mailbox, confirm `tools/list` contains no `mail_` tools and do not attempt a mail call.
-2. `mail_list_mailboxes` returns platform-only accounts. Select one, call `mail_get_mailbox`, and confirm quota/signature fields are present.
-3. List inbox and sent threads, then read one thread. Confirm reading does not change unread state. Test a cursor continuation with the same filters.
+1. With a key whose user has no platform or own SMTP mailbox, confirm `tools/list` contains no `mail_` tools.
+2. Confirm an SMTP-only owner sees mail tools. Check that `mail_list_mailboxes` omits other members' SMTP mailboxes and Gmail and Outlook OAuth accounts. Give the SMTP notice before using the selected mailbox and verify its quota and signature with `mail_get_mailbox`.
+3. List inbox and sent threads, then read one thread. Confirm reading does not change unread state. Test a cursor continuation with the same filters when a cursor is returned.
 4. Save a reply draft using the original `threadId` and `messageId`; read it back; confirm signature preservation when `signatureHtml` is omitted. Send it with `sourceDraft`, then verify the task is sent and the draft is consumed. Reusing the draft should return a conflict.
 5. Send a single message with multiple To addresses. Send a two-recipient bulk task with an interval; cancel the remaining items. Test recall within the window and confirm the returned editor content.
 6. Forward a message with an attachment: download the attachment, upload it to the mailbox, save the forward draft, and send after review.
-7. Mark threads read/unread, star, add/remove tags, trash and restore. Confirm tags are mailbox-scoped: a tag ID from a different mailbox must be rejected. Delete a test email and a test draft only after explicit confirmation.
+7. Mark threads read/unread, trash and restore. On a platform mailbox, star and add/remove tags. A tag ID from a different mailbox must be rejected. Delete a platform test email and a test draft only after explicit confirmation.
 8. Complete a bulk task, create a manual follow-up from one `itemId`, and confirm a single-task follow-up is rejected. Configure an automatic follow-up plan, list it, then cancel it before sending.
 9. Trigger a rate limit or invalid mailbox ID and confirm the `MAIL_*` code and `requestId` survive. Never automatically retry a send or destructive operation.

@@ -66,7 +66,7 @@ test("installs, skips unchanged content, and repairs a modified skill", async ()
   assert.equal(manifest.checksum.length, 64);
 });
 
-test("installs the platform mailbox guide with all documented tools", async () => {
+test("installs the platform and SMTP mailbox guide with all documented tools", async () => {
   const home = await mkdtemp(join(tmpdir(), "hicreator-agent-mail-skill-"));
   await syncSkill({ home, clients: ["codex"] });
   const reference = await readFile(
@@ -87,7 +87,14 @@ test("installs the platform mailbox guide with all documented tools", async () =
     join(clientSkillPath(home, "codex"), "SKILL.md"),
     "utf8",
   );
-  assert.match(skill, /## Platform mailbox/u);
+  for (const text of [skill, reference]) {
+    assert.match(text, /SMTP mailbox/u);
+    assert.match(text, /Gmail and Outlook OAuth accounts/u);
+    assert.match(text, /process or retain (?:your )?messages, contacts and attachments/u);
+    assert.match(text, /without (?:asking for )?a separate acknowledgment/u);
+    assert.match(text, /300.+Web and Skill.+replies/u);
+    assert.match(text, /explicit confirmation/u);
+  }
   assert.match(skill, /references\/mail\.md/u);
 });
 
