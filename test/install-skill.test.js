@@ -105,6 +105,11 @@ test("installs the platform and SMTP mailbox guide with all documented tools", a
     assert.match(text, /without (?:asking for )?a separate acknowledgment/u);
     assert.match(text, /300.+Web and Skill.+replies/u);
     assert.match(text, /explicit confirmation/u);
+    assert.match(text, /reply draft.*`replyToMessageId` = `message_id_header`/u);
+    assert.match(text, /`mail_manage_followups`.*`list`.*`configure`.*sent message.*`messageId` = `message_id_header`/u);
+    assert.match(text, /`mail_attachment`.*`mail_forward_draft`.*`messageId` = `id`.*`messageKey` = `message_key`/u);
+    assert.match(text, /`MAIL_MESSAGE_AMBIGUOUS`.*`mail_read_thread`.*[Nn]ever guess/u);
+    assert.match(text, /`mail_update_thread`.*`mark_read`.*`mark_unread`/u);
   }
   assert.match(skill, /references\/mail\.md/u);
 });

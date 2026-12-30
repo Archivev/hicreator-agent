@@ -47,7 +47,7 @@ Check `can_send` and `mail_get_mailbox` before sending. Mailbox tools do not con
 | `mail_list_drafts` | core | List active drafts | `mailbox_id`. Returns `{ drafts }`; each has editor metadata and `editor_path`. |
 | `mail_get_draft` | core | Read one draft | `mailbox_id`, `draftId`. Returns recipients, body, attachments, reply target, and `editor_path`. |
 | `mail_save_draft` | core | Create or replace a draft | `mailbox_id`, `to`, `subject`, `html`; optional `id`, `cc`, `bcc`, `attachmentIds`, `signatureHtml`, `autoFollowup`, `recipientScheduleLocal`, `replyThreadId`, `replyToMessageId`. |
-| `mail_attachment` | core | Upload or download an attachment | `action: "upload"` with `filename`, optional `mimeType`, `contentBase64`; or `action: "download"` with `threadId`, `messageId`, `index`. Download returns filename, MIME type, size, base64 bytes. |
+| `mail_attachment` | core | Upload or download an attachment | `action: "upload"` with `filename`, optional `mimeType`, `contentBase64`. Use `action: "download"` with `threadId`, `messageId`, `index` and, for SMTP, `messageKey`. Download returns filename, MIME type, size, base64 bytes. |
 | `mail_list_tasks` | core | List send tasks | `mailbox_id`; optional `scope: "all" \| "scheduled"`, `page`, `pageSize`. Each task item includes `web_url`. |
 | `mail_get_task` | core | Read one task | `mailbox_id`, `taskId`. Returns task, per-recipient items, stats, follow-up history, and `web_url`. |
 | `mail_update_signature` | full | Change default signature | `mailbox_id`, `html`, `enabled`. Affects Web composition; confirm first. |
@@ -57,7 +57,7 @@ Check `can_send` and `mail_get_mailbox` before sending. Mailbox tools do not con
 | `mail_update_thread_tags` | full | Add or remove thread tags | `threadIds` (up to 20), `tagIds` (up to 20), `action: "add" \| "remove"`. |
 | `mail_tags` | full | List, create, or delete tags | `action: "list"`; `create` (`name`, optional `color`); `delete` (`tagId`). Deleting removes associations. |
 | `mail_delete_draft` | full | Permanently discard a draft | `mailbox_id`, `draftId`. Confirm explicitly. |
-| `mail_forward_draft` | full | Create a quoted forward draft | `mailbox_id`, `threadId`, `messageId`, and `draft: { to, cc, bcc, html, attachmentIds }`. Does not send. Re-upload original attachments first. |
+| `mail_forward_draft` | full | Create a quoted forward draft | `mailbox_id`, `threadId`, `messageId`, `messageKey` for SMTP, and `draft: { to, cc, bcc, html, attachmentIds }`. Does not send. Re-upload original attachments first. |
 | `mail_send_task` | full | Send, reply, schedule, or bulk send | `mailbox_id`, `kind`, `idempotencyKey` (UUID), `subject`, `html`, `recipients`; optional `cc`, `bcc`, `attachmentIds`, `scheduledAt`, `replyThreadId`, `replyToMessageId`, `sourceDraft`, `signatureHtml`, `autoFollowup`, `name`, `concurrencyChoice`, `templateIds`. See send semantics below. |
 | `mail_stop_task` | full | Cancel remaining items or recall | `mailbox_id`, `taskId`, `action: "cancel" \| "recall"`. Recall only inside the recall window. |
 | `mail_create_followup` | full | Manual follow-up | `mailbox_id`, `taskId` (completed **bulk** root task), `idempotencyKey` (UUID), `intervalMinutes`, `recipients` from task `itemId` values; every item needs its own `html` (`subject` optional, defaults to the original subject); optional signature/name/schedule. |
@@ -71,13 +71,21 @@ Check the selected mailbox's `capabilities` first. SMTP uses IMAP for `inbox` an
 
 A thread summary can include `id`, `subject`, `custom_title`, `thread_title`, `last_message_at` (epoch ms), `last_content`, `unread_count`, `email_count`, `tags`, `is_starred`, `has_draft`, `last_direction`, and `has_reply`. Missing fields are unknown, not false or zero. `last_direction` can be `null` when a conversation contains both inbound and outbound messages; that is not an error.
 
-Thread and message IDs belong to one mailbox. The same conversation has different IDs in the sender's and the receiver's mailboxes; an ID from another mailbox returns `MAIL_THREAD_NOT_FOUND`.
+Use IDs from the selected mailbox only. An IMAP UID identifies a message within one folder. The first message in Inbox and the first message in Sent can both have `id: "1"` in the same conversation.
 
 When `capabilities.search` is true, `keyword`, `subjectKeyword`, `contentKeyword`, and `emailKeyword` match tokenized text. Punctuation-heavy terms such as `0.6.0` may fail to match even when present in the subject or body. Use a plain word token and filter the returned page client-side.
 
 `mail_read_thread` returns `{ thread, messages, total_count, tags? }`. Each message can include `id`, `thread_id`, `direction` (`in`/`out`), `from_email`, `from_email_name`, `to_email`, `cc`, `bcc`, `subject`, `text_content`, `html_content`, `attachments`, `is_read`, and `create_at`. Preserve these values; do not reconstruct recipients from the summary when the message has them.
 
-Reading is not a read receipt. Use `mail_update_thread` with `mark_read` or `mark_unread` if the user asks to change state. Mark operations return per-thread results.
+Reading preserves unread state. For both SMTP and platform mailboxes, use `mail_update_thread` with `mark_read` or `mark_unread` if the user asks to change state. Mark operations return per-thread results.
+
+### Select the original message
+
+On platform mailboxes use the message's `id` for `replyToMessageId` and `messageId`. On SMTP, keep `id`, `message_key` (such as `inbox:1` or `sent:1`) and `message_id_header` (such as `<abc@host>`) from the same message in `mail_read_thread`. Headers can retain their angle brackets.
+
+- For an SMTP reply or reply draft, set `replyThreadId` = `thread_id` and `replyToMessageId` = `message_id_header`.
+- For `mail_manage_followups` by `threadId` (`list` or `configure`), select the original sent message and set `messageId` = `message_id_header`.
+- For `mail_attachment` downloads and `mail_forward_draft`, use the original `threadId`, `messageId` = `id` and `messageKey` = `message_key`. For example, to forward the sent copy with UID 1, pass `messageId: "1"` and `messageKey: "sent:1"`.
 
 ## Drafts
 
@@ -149,6 +157,7 @@ Errors are structured with `error.code`, `error.message`, and `error.requestId` 
 | `MAIL_NO_MAILBOX` | The user/mailbox is no longer bound or usable; the operation cannot proceed. |
 | `MAIL_THREAD_NOT_FOUND` | The conversation is not in this mailbox or is no longer available. |
 | `MAIL_MESSAGE_NOT_FOUND` | The email/message ID is not in the conversation. |
+| `MAIL_MESSAGE_AMBIGUOUS` | Multiple SMTP messages have the same UID and no `messageKey` was supplied. Call `mail_read_thread` again to select the exact message. Never guess. |
 | `MAIL_DRAFT_NOT_FOUND` | The draft is not in this mailbox. |
 | `MAIL_TASK_NOT_FOUND` | The task is absent, not in this mailbox, or unsupported for the operation. |
 | `MAIL_TAG_NOT_FOUND` | A tag ID does not exist in the selected mailbox. |
@@ -167,9 +176,9 @@ Use a dedicated internal test mailbox, never customer conversations, and do not 
 1. With no eligible mailbox, check that `tools/list` offers setup only in `core` and adds platform creation in `full`. Check that setup returns only the selected Workspace. Verify the address and terms confirmation before any creation.
 2. Confirm an SMTP-only owner sees mail tools. Check that `mail_list_mailboxes` omits other members' SMTP mailboxes and Gmail and Outlook OAuth accounts. Give the SMTP notice before using the selected mailbox and verify its quota and signature with `mail_get_mailbox`.
 3. List inbox and sent threads, then read one thread. Confirm reading does not change unread state. Test a cursor continuation with the same filters when a cursor is returned.
-4. Save a reply draft using the original `threadId` and `messageId`; read it back; confirm signature preservation when `signatureHtml` is omitted. Send it with `sourceDraft`, then verify the task is sent and the draft is consumed. Reusing the draft should return a conflict.
+4. Save a reply draft with `replyThreadId` and `replyToMessageId` using the SMTP header or platform ID. Read it back and confirm signature preservation when `signatureHtml` is omitted. Send it with `sourceDraft`, then verify the task is sent and the draft is consumed. Reusing the draft should return a conflict.
 5. Send a single message with multiple To addresses. Send a two-recipient bulk task with an interval; cancel the remaining items. Test recall within the window and confirm the returned editor content.
-6. Forward a message with an attachment: download the attachment, upload it to the mailbox, save the forward draft, and send after review.
+6. Use an SMTP conversation with the same UID in Inbox and Sent. Verify that downloading or forwarding without `messageKey` returns `MAIL_MESSAGE_AMBIGUOUS`. Read the thread again, download and re-upload the chosen attachment, then check that the forward draft quotes the chosen message. Send only after review.
 7. Mark threads read/unread, trash and restore. On a platform mailbox, star and add/remove tags. A tag ID from a different mailbox must be rejected. Delete a platform test email and a test draft only after explicit confirmation.
-8. Complete a bulk task, create a manual follow-up from one `itemId`, and confirm a single-task follow-up is rejected. Configure an automatic follow-up plan, list it, then cancel it before sending.
+8. Complete a bulk task, create a manual follow-up from one `itemId`, and confirm a single-task follow-up is rejected. Configure and list an automatic follow-up using the SMTP sent message's `message_id_header`, then cancel it before sending.
 9. Trigger a rate limit or invalid mailbox ID and confirm the `MAIL_*` code and `requestId` survive. Never automatically retry a send or destructive operation.
