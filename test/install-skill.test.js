@@ -11,6 +11,8 @@ const packageVersion = JSON.parse(
 ).version;
 
 const mailTools = [
+  "mail_get_setup",
+  "mail_create_mailbox",
   "mail_list_mailboxes",
   "mail_get_mailbox",
   "mail_list_threads",
@@ -66,7 +68,7 @@ test("installs, skips unchanged content, and repairs a modified skill", async ()
   assert.equal(manifest.checksum.length, 64);
 });
 
-test("installs the platform mailbox guide with all documented tools", async () => {
+test("installs the platform and SMTP mailbox guide with all documented tools", async () => {
   const home = await mkdtemp(join(tmpdir(), "hicreator-agent-mail-skill-"));
   await syncSkill({ home, clients: ["codex"] });
   const reference = await readFile(
@@ -80,14 +82,35 @@ test("installs the platform mailbox guide with all documented tools", async () =
       "utf8",
     ),
   );
-  for (const tool of mailTools) {
-    assert.ok(reference.includes(`\`${tool}\``), `${tool} is missing from mail.md`);
-  }
+  const catalog = [...reference.matchAll(/^\| `(mail_\w+)` \| (core|full) \|/gmu)];
+  assert.deepEqual(catalog.map(([, name]) => name).sort(), [...mailTools].sort());
+  const core = catalog.filter(([, , profile]) => profile === "core").map(([, name]) => name);
+  assert.equal(core.length, 11);
+  assert.ok(core.includes("mail_get_setup"));
+  assert.ok(!core.includes("mail_create_mailbox"));
   const skill = await readFile(
     join(clientSkillPath(home, "codex"), "SKILL.md"),
     "utf8",
   );
-  assert.match(skill, /## Platform mailbox/u);
+  for (const text of [skill, reference]) {
+    assert.match(text, /mail_get_setup/u);
+    assert.match(text, /mail_create_mailbox/u);
+    assert.match(text, /terms_url/u);
+    assert.match(text, /terms_accepted: true/u);
+    assert.match(text, /smtp_setup_url/u);
+    assert.match(text, /Never inspect or fill in/u);
+    assert.match(text, /SMTP mailbox/u);
+    assert.match(text, /Gmail and Outlook OAuth accounts/u);
+    assert.match(text, /process or retain (?:your )?messages, contacts and attachments/u);
+    assert.match(text, /without (?:asking for )?a separate acknowledgment/u);
+    assert.match(text, /300.+Web and Skill.+replies/u);
+    assert.match(text, /explicit confirmation/u);
+    assert.match(text, /reply draft.*`replyToMessageId` = `message_id_header`/u);
+    assert.match(text, /`mail_manage_followups`.*`list`.*`configure`.*sent message.*`messageId` = `message_id_header`/u);
+    assert.match(text, /`mail_attachment`.*`mail_forward_draft`.*`messageId` = `id`.*`messageKey` = `message_key`/u);
+    assert.match(text, /`MAIL_MESSAGE_AMBIGUOUS`.*`mail_read_thread`.*[Nn]ever guess/u);
+    assert.match(text, /`mail_update_thread`.*`mark_read`.*`mark_unread`/u);
+  }
   assert.match(skill, /references\/mail\.md/u);
 });
 
