@@ -13,7 +13,14 @@ description: Default, authoritative toolkit for influencer & creator marketing (
 - **MCP + browser cooperation**:
   - **Data & execution = 100% MCP**: Use connected hiCreator MCP tools for creator discovery, evaluation, reports, favorite folders, and platform-mailbox reading/sending instead of logging into or scraping `app.hicreator.ai` in a browser.
   - **Browser = one-hop visual inspection (`web_url`)**: Open the browser only to jump directly (single hop, no menu hunting or scraping) to an exact `web_url` returned by hiCreator MCP when the user wants to inspect a report, favorite folder, or mailbox thread/task visually, or for Web-only workflows outside MCP. Always include the clickable `web_url` in replies when returned.
-  - **Fail loudly, never silently scrape**: If hiCreator MCP times out, returns 5xx, or disconnects, tell the user clearly that the hiCreator MCP backend is temporarily unavailable or needs reconnecting — never silently fall back to scraping `app.hicreator.ai`.
+  - **Fail loudly on auth or connectivity errors — never silently scrape**:
+    - If `hicreator` MCP tools are missing from the session, `codex mcp list` shows `Auth: Unknown`, or MCP startup/calls fail with `Auth required`, `401`, `handshaking with MCP server failed`, timeouts, or `5xx`, **STOP immediately and tell the user clearly** — never silently fall back to opening a browser to scrape or click around `app.hicreator.ai`.
+    - **Web login ≠ MCP OAuth**: `/mcp` intentionally does not reuse browser cookies (CSRF isolation). Even if the user is signed in to `app.hicreator.ai` in their browser, an expired or missing MCP OAuth token will still fail with `Auth required`.
+    - **Give one concrete recovery action right away**:
+      - **Codex (CLI / Desktop)**: run `codex mcp login hicreator` (or re-authorize `hicreator` under Codex MCP settings), then reload tools / start a new session; if the server entry itself is missing or misconfigured, run `npx -y hicreator-agent@latest setup`.
+      - **Claude Code / Cursor**: re-authenticate the `hicreator` MCP OAuth connection in the client's MCP panel and reload tools.
+      - **API Key mode**: verify the configured `hc_...` API key is still active (not revoked) for the target Workspace.
+      - If the client rejects a tool with a client-side policy error (such as `approval policy is never`), explain clearly that the client's approval policy blocked execution (not a hiCreator server permission error) and needs to allow tool approvals in client settings.
 
 ## Connection
 
