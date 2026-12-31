@@ -89,6 +89,10 @@ test("installs the platform mailbox guide with all documented tools", async () =
   );
   assert.match(skill, /## Platform mailbox/u);
   assert.match(skill, /references\/mail\.md/u);
+  assert.match(skill, /codex mcp login hicreator/u);
+  assert.match(skill, /Auth required/u);
+  assert.match(skill, /Auth: Unknown/u);
+  assert.doesNotMatch(skill, /\bauto_[a-z0-9_]+/u);
 });
 
 test("does not downgrade an installed skill newer than the bundled package", async () => {
